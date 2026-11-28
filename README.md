@@ -253,7 +253,7 @@ Strataが対応しないprovider-hostedな `type = "web_search"` とは別です
 `web_search` と `web_fetch` は独立した `provider` を選択します。
 主モデルの設定からは独立しています。現在実装されているプロバイダは両方とも
 `tavily`、`treg`、`deepseek`、`firecrawl`、`exa` です。`web_search` は検索専用の
-`rustxng`（external 接続）も選択できます。これら以外の provider は設定エラーになります。
+`rustxng`（native managed / external 接続）も選択できます。これら以外の provider は設定エラーになります。
 
 ```toml
 [tool]
