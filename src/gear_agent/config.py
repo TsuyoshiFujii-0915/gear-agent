@@ -7,7 +7,7 @@ from typing import Literal, Mapping, cast, get_args
 from urllib.parse import urlsplit
 import tomllib
 
-from gear_agent.rustxng_config import RustXNGSearchConfig, RustXNGSearchOptions, validate_rustxng_endpoint
+from gear_agent.rustxng_config import RustXNGSearchConfig, RustXNGSearchOptions, validate_rustxng_endpoint, load_managed_options
 from gear_agent.errors import GearError, gear_error
 from gear_agent.treg_config import TregSearchOptions, TregFetchOptions
 from gear_agent.compaction_config import CompactionConfig, SUMMARY_COMPACTION, load_compaction_config
@@ -783,13 +783,21 @@ def _load_rustxng_search_config(
     origin = "web_search"
     _reject_unknown_keys(table, origin, {"provider", "api_key_env", "max_results", "timeout_seconds", "rustxng"})
     options = _required_table(table, "rustxng")
-    _reject_unknown_keys(options, "web_search.rustxng", {"mode", "base_url"})
-    if _required_string(options, "mode", "web_search.rustxng") != "external":
-        raise gear_error("config_value_invalid", "web_search.rustxng.mode supports only external.",
-                         "config", True, {"origin": "web_search.rustxng.mode"})
-    endpoint = validate_rustxng_endpoint(_required_string(options, "base_url", "web_search.rustxng"))
+    mode = _required_string(options, "mode", "web_search.rustxng")
     limit = _required_int_in_range(table, "max_results", origin, 1, 200)
     timeout = _required_int_in_range(table, "timeout_seconds", origin, 1, 300)
+    if mode == "external":
+        _reject_unknown_keys(options, "web_search.rustxng", {"mode", "base_url"})
+        endpoint = validate_rustxng_endpoint(_required_string(options, "base_url", "web_search.rustxng"))
+        vendor = RustXNGSearchOptions("external", endpoint)
+    elif mode == "managed":
+        vendor = load_managed_options(options, timeout)
+        if "api_key_env" in table:
+            raise gear_error("config_value_invalid", "Managed RustXNG does not use reverse-proxy authentication.",
+                             "config", True, {"origin": "web_search.api_key_env"})
+    else:
+        raise gear_error("config_value_invalid", "web_search.rustxng.mode requires external or managed.",
+                         "config", True, {"origin": "web_search.rustxng.mode"})
     token = None
     if "api_key_env" in table:
         env_name = _required_string(table, "api_key_env", origin)
@@ -797,7 +805,7 @@ def _load_rustxng_search_config(
         if any(not 33 <= ord(char) <= 126 for char in token):
             raise gear_error("config_value_invalid", "web_search.api_key_env requires a nonempty ASCII token without whitespace.",
                              "config", True, {"origin": "web_search.api_key_env"})
-    return RustXNGSearchConfig(token, limit, timeout, "rustxng", RustXNGSearchOptions("external", endpoint))
+    return RustXNGSearchConfig(token, limit, timeout, "rustxng", vendor)
 
 
 def _load_web_fetch_config(

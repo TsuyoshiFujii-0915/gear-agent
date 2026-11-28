@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import httpx
+from os import environ
+from gear_agent.rustxng_manager import RustXNGReadiness, build_rustxng_manager
 
 from gear_agent.config import (
     WebSearchConfig, WebFetchConfig, TavilySearchOptions, TavilyFetchOptions,
@@ -25,17 +27,20 @@ from gear_agent.tools.providers.firecrawl_search import FirecrawlSearchProvider
 from gear_agent.tools.providers.firecrawl_fetch import FirecrawlFetchProvider
 
 
-def build_search_provider(config: WebSearchConfig | RustXNGSearchConfig) -> WebSearchProvider:
+def build_search_provider(config: WebSearchConfig | RustXNGSearchConfig,
+                          rustxng_manager: RustXNGReadiness | None = None) -> WebSearchProvider:
     """Builds only the configured, implemented search provider.
 
     Args:
         config: Independently validated search settings.
+        rustxng_manager: Shared native lifecycle, absent for other providers or standalone construction.
 
     Returns:
         Search adapter with a scoped production HTTP transport.
     """
     if isinstance(config, RustXNGSearchConfig):
-        return RustXNGSearchProvider(config)
+        manager = rustxng_manager if rustxng_manager is not None else build_rustxng_manager(config, environ)
+        return RustXNGSearchProvider(config, manager)
     if config.provider == 'treg' and isinstance(config.options, TregSearchOptions):
         return TregSearchAdapter(config)
     if config.provider == 'tavily' and isinstance(config.options, TavilySearchOptions):

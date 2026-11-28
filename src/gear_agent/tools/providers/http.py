@@ -9,6 +9,10 @@ from gear_agent.errors import GearError, gear_error
 from gear_agent.config import MAX_WEB_RESPONSE_BYTES
 
 
+class WebRequestNotSent(GearError):
+    """Safe transport classification: failure occurred before HTTP submission."""
+
+
 class WebHttpClient:
     """Bounded HTTP returning JSON with safe errors and no redirects or retries."""
 
@@ -119,6 +123,12 @@ class WebHttpClient:
                     body.extend(chunk)
             finally:
                 response.close()
+        except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+            if isinstance(error, httpx.ConnectTimeout):
+                raise WebRequestNotSent(f'{error_prefix}_http_timeout', 'Web provider request timed out.',
+                                        origin, True, {'timeout_seconds': timeout_seconds}) from None
+            raise WebRequestNotSent(f'{error_prefix}_http_request_failed', 'Web provider HTTP request failed.',
+                                    origin, True, {}) from None
         except httpx.TimeoutException:
             raise failure('http_timeout', 'Web provider request timed out.',
                           {'timeout_seconds': timeout_seconds}) from None

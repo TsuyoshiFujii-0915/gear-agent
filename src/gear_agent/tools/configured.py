@@ -4,6 +4,7 @@ from pathlib import Path
 
 from gear_agent.config import ToolConfig, WebFetchConfig, WebSearchConfig
 from gear_agent.rustxng_config import RustXNGSearchConfig
+from gear_agent.rustxng_manager import RustXNGReadiness
 from gear_agent.errors import gear_error
 from gear_agent.tools.base import Tool
 from gear_agent.tools.filesystem import FileReadTool, FileWriteTool
@@ -24,6 +25,7 @@ def build_configured_tools(
     web_fetch_config: WebFetchConfig | None,
     workspace: Path,
     shell_runtime: ShellRuntime,
+    rustxng_manager: RustXNGReadiness | None = None,
 ) -> list[Tool]:
     """Builds model-callable tools enabled in config order.
 
@@ -33,6 +35,7 @@ def build_configured_tools(
         web_fetch_config: Parsed provider configuration when web fetch is enabled.
         workspace: Workspace root for file and shell tools.
         shell_runtime: Runtime used by the shell tool when enabled.
+        rustxng_manager: Shared native lifecycle; omitted for standalone tool composition.
 
     Returns:
         Enabled tool instances in deterministic schema order.
@@ -60,7 +63,7 @@ def build_configured_tools(
                 True,
                 {"tool": "web_search"},
             )
-        search_provider = build_search_provider(web_search_config)
+        search_provider = build_search_provider(web_search_config, rustxng_manager)
         search_tool = DeepSeekSearchTool if web_search_config.provider == "deepseek" else WebSearchTool
         tools.append(search_tool(search_provider))
     if config.web_fetch:
