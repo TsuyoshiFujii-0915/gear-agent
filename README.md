@@ -15,7 +15,7 @@ Codex の中核動作を理解しやすい Python コードとして表現する
 - OpenAI と LM Studio などの互換エンドポイントを設定で切り替え
 - 関数ツール呼び出しを含むエージェントループ
 - ファイル読み取り、ファイル書き込み、シェル実行、パッチ適用ツール
-- Tavily / treg（TinyFish direct）/ DeepSeek / Firecrawl / Exa を独立に選べる Web 検索、Web ページ本文取得ツール。検索のみ RustXNG external にも対応
+- Tavily / treg（TinyFish direct）/ DeepSeek / Firecrawl / Exa を独立に選べる Web 検索、Web ページ本文取得ツール。検索のみ RustXNG managed / external にも対応
 - JSONL によるセッションイベント保存
 
 ## 必要なもの
@@ -349,11 +349,89 @@ JSONL・Jev・要約・再開は既存のツール結果契約を利用します
 [ADR 0024](docs/decisions/0024-bound-web-provider-http-and-url-inputs.md) に記録しています。
 認証付きlive検証は、各プロバイダの実装Issueで別途実施します。
 
+### RustXNG managed（Mac / Linux・検索のみ）
+
+ローカル利用の推奨構成です。**配置済みのネイティブ実行ファイル**を絶対パスで指定します。
+通常起動ではダウンロード・ビルド・更新・sudo・Docker 操作をしません。初回セットアップと
+実バイナリでの検証は #52 の対象です。既存の `[tool]` で `web_search = true` にします。
+
+```toml
+[web_search]
+provider = "rustxng"
+max_results = 5
+timeout_seconds = 20
+
+[web_search.rustxng]
+mode = "managed"
+binary_path = "/absolute/path/to/rustxng"
+startup_timeout_seconds = 30
+idle_timeout_seconds = 600
+# settings_path = "/absolute/path/to/rustxng-settings.toml"
+# port = 29483
+```
+
+- `binary_path` は必須の絶対パスです。登録済みインストール先も指定できます。
+  `settings_path` は任意の絶対パスで、最大1 MiBのTOMLを起動時に非公開領域へsnapshotします。
+  TOML内部から参照するファイルも絶対パスにし、稼働中に変更しないでください。
+- `startup_timeout_seconds` は1–300の整数、既定30秒です。lock待ち・起動・所有確認を
+  単調時計の期限で制限します。準備失敗はタスク開始前に英語のエラーとして通知します。
+- `idle_timeout_seconds` は非負の64-bit整数、既定600秒です。`0` は自動終了を無効化します。
+  それ以外は `2 * timeout_seconds + 1` 以上が必要です。HTTPXのtimeoutは各通信段階の
+  待ち時間なので、長時間動作する独自engineには十分長いidle値か明示的な0を選んでください。
+  進行中要求のdrainはRustXNG自身のgraceful shutdownが担当します。
+- `port` 省略時はOSから空きloopback portを取得します。自動選択のbind競合のみ最大3候補で
+  試行します。明示port（1–65535）が使用中ならエラーにし、既存サービスは停止しません。
+  `127.0.0.1` のbindとportをargv / `SEARXNG_BIND_ADDRESS` / `SEARXNG_PORT`へ明示するため、
+  v0.26.0と後続版の既定portやCLI設定の差に依存しません。URLはConfigへ書き戻しません。
+
+TUIの新規・resumeおよびheadlessの実行開始時に準備し、各検索の直前にも同じmanagerで
+確認します。設定読取・provider生成・help・init・無効なresume・モデル接続診断では起動せず、
+無効なタスク入力や既存run出力先も先に拒否します。準備では `/healthz` と `/config` のみを
+確認し、試験検索や有料engine呼出しはしません。health成功は検索品質や上流の成功を保証しません。
+
+同じユーザー・実行ファイルの内容・設定snapshot・有効環境・idle/port設定で共有します。
+設定や実行ファイルの内容が変われば別identityとなり、既存プロセスをreloadしません。
+**Gear終了やCtrl+Cでは共有サーバーを停止しません。** 最後のHTTP利用からnativeの
+`RUSTXNG_IDLE_TIMEOUT`で終了し、次の起動/検索で排他制御下に復帰します。
+定期health pollingは行いません。sleep復帰後も次の実利用で確認します。
+
+stateは `$XDG_STATE_HOME/gear/rustxng`、未指定なら `$HOME/.local/state/gear/rustxng` です。
+ディレクトリ0700・ファイル0600を検証し、atomicなstate、設定snapshot、秘密を含む環境比較情報、
+診断用PID、URL、版、ログ場所を保存します。PIDやHTTPブランドだけで共有・停止を決めず、
+子プロセスを所有する切り離されたsupervisorとの認証済み応答、OSのlifetime lock、
+psutilによる当該子プロセスのlisten socket所有情報で確認します。
+Gearが起動途中に終了してもsupervisorが準備を完了します。supervisorだけが強制終了され、
+nativeが生存する場合は重複起動せず明示エラーにします。nativeのidle終了を待つか、idle=0なら
+利用者が非公開stateを調査してください。壊れたstateも黙って上書きしません。
+
+各identityの `run/server.log` と `run/server.log.1` は合計最大2 MiBで、再起動をまたいでも
+増殖しません。query等を含み得るため全文を会話やIssueに貼らないでください。
+異なる設定の古いidentityは自動削除しません。不要なら非稼働を確認してから除去できます。
+ログや起動詳細を性能表示の3項目へ追加しません。
+
+nativeへ引き継ぐ環境は `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`（小文字形も対応）、
+`SSL_CERT_FILE` / `SSL_CERT_DIR`（絶対パス・内容も共有判定）、`RUST_LOG`、`RUSTXNG_PROFILE`、
+`SEARXNG_SECRET` / `SEARXNG_BASE_URL` / `SEARXNG_DEBUG` / `SEARXNG_ENABLE_METRICS` だけです。
+その他のengine認証は明示TOMLに記述します。HOMEとcwdは管理領域、PATHはOS標準値です。
+プロジェクト内のbinary/settingsやモデルの認証環境を自動探索・引継ぎしません。
+managedは `base_url` とreverse proxy用 `api_key_env` を受け付けません。
+
+検索前の確認後にnativeが終了する競合では、**HTTP送信前と判定できるConnectError /
+ConnectTimeoutだけ**準備し直して1回再試行します。read/write失敗・一部応答・送信済み不明・
+HTTP 429・CAPTCHA・上流障害・空結果では再検索/再起動しません。実行中の準備失敗はrecoverableな
+既存tool errorとして返し、別providerへ切り替えません。
+
+MacのApple Silicon / IntelでもLinuxでも、実行環境に合うバイナリが必要です。
+Dev Container内はLinuxとして扱い、Linux binaryかホストへのexternalを使用してください。
+Windows・Docker・別ホスト・既存の管理外RustXNGには下記externalを使います。
+実行権限・形式/architecture・設定・port・readiness失敗を安全な分類で通知します。
+OSが実行を拒否しても保護を無効化しません。内容digest一致はmacOSの署名/公証を意味しません。
+
 ### RustXNG external（検索のみ）
 
 起動済みの RustXNG を `web_search` の provider として利用できます。native / Docker /
 リモートのいずれも同じ接続設定です。Gear はサーバーの探索・起動・停止・更新、Docker 操作、
-設定変更を行いません。managed 起動管理は #51、明示セットアップは #52 の対象です。
+設定変更を行いません。明示セットアップは #52 の対象です。
 
 既存設定の `[tool]` で `web_search = true` にし、`[web_search]` を次に置き換えます。
 `web_fetch` は別に選択でき、RustXNG による本文取得は実装していません。
@@ -371,7 +449,7 @@ mode = "external"
 base_url = "http://127.0.0.1:29483"
 ```
 
-`mode` / `base_url` / `max_results` / `timeout_seconds` は必須です。`mode` は `external` のみ、
+`mode` / `base_url` / `max_results` / `timeout_seconds` は必須です。この接続構成では `mode = "external"` を指定し、
 件数は 1–200、タイムアウトは 1–300 秒です。タイムアウトは既存 HTTP provider と同じく
 HTTPX の接続・読み込み・書き込み・接続プール待ちに適用します。
 engine / language / safesearch 等は初版では設定として公開せず、未知の項目はエラーにします。
@@ -424,7 +502,8 @@ Timeout / CAPTCHA / rate limit 等は上流エンジンの状態として扱い�
 usage が未報告のため `usage = []` となり、実測ゼロ課金を生成しません。
 
 HTTP 応答は既存の **8 MiB** 制限を、Content-Length とストリーム読み込みの両方で検査します。
-redirect・retry・他 provider への fallback は行いません。TLS 検証は有効です。
+redirect・他 provider への fallback は行いません。externalはretryも行いません。managedの
+未送信接続失敗だけは上記の1回再試行に従います。TLS 検証は有効です。
 3xx / 401 / 403 / 429 / 5xx、HTML、壊れた JSON、不正な型、過大応答は構造化 tool error になります。
 認証・接続先・query・上流レスポンス本文を例外文にコピーしません。
 
@@ -435,7 +514,7 @@ redirect・retry・他 provider への fallback は行いません。TLS 検証�
 [導入手順](https://github.com/sahenjp/RustXNG/blob/188f778e0acf460dbdf5010413f3f0aac6877d14/docs/AGENT-SETUP.md)
 は29483を使用します。上の設定例のポートを推測で流用せず、運用者が `rustxng --version`、
 起動設定、必要なら対象サーバーの `/config` の `version` を確認し、実際の接続先を設定してください。
-Gear は確認のための自動 probe も行いません。
+externalではGearは確認のための自動 probe も行いません。
 [監査文書](https://github.com/sahenjp/RustXNG/blob/188f778e0acf460dbdf5010413f3f0aac6877d14/docs/AUDIT-2026-11-02.md)
 は旧 commit の調査であり、稼働版の修正済み保証として扱いません。
 通常テストはローカル HTTP fixture による契約検証です。実検索、検索品質、native / Docker の

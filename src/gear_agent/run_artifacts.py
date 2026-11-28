@@ -17,7 +17,7 @@ from gear_agent.errors import GearError
 from gear_agent.headless import RunResult, TaskPrompt, describe_run, run_task
 from gear_agent.observation import error_identity
 from gear_agent.run_collector import EvalRunCollector
-from gear_agent.runtime import AgentRuntime
+from gear_agent.runtime import AgentRuntime, prepare_agent_runtime
 from gear_agent.workspace_snapshot import git_command, require_git, snapshot_workspace
 
 
@@ -172,6 +172,7 @@ def run_with_artifacts(
     """
     artifacts = RunArtifacts(agent, session_id, prompt, destination, collector, environment)
     try:
+        prepare_agent_runtime(agent)
         result = run_task(agent, session_id, prompt)
     except BaseException as error:
         artifacts.finish(None, error)
