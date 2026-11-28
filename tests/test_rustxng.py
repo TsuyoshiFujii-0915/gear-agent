@@ -135,7 +135,8 @@ def test_result_order_count_and_truncation(tmp_path: Path, api: RustAPI) -> None
 
 def test_snippets_titles_and_serialized_result_are_bounded(tmp_path: Path, api: RustAPI) -> None:
     rows = [{**item(i), 'content': '日本語' * 4000, 'title': 'title' * 200} for i in range(200)]
-    api.body = response(rows, [])
+    api.body = json.dumps({'query': QUERY, 'results': rows, 'unresponsive_engines': []},
+                          ensure_ascii=False).encode('utf-8')
     _, tools = configured(tmp_path, config_text(api.base_url, '').replace('max_results = 5', 'max_results = 200'), {})
     result = tools['web_search'].run({'query': QUERY})
     assert 0 < len(result['results']) < 200
