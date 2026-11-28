@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import html
 import json
-import re
 import unicodedata
 
 import httpx
@@ -20,6 +19,7 @@ MAX_TITLE_CHARS = 500
 MAX_RESULT_BYTES = 65536
 MAX_QUERY_BYTES = 16384
 MAX_ENGINE_METADATA = 32
+MAX_ENGINE_NAME_CHARS = 64
 _FAILURE_REASONS = {
     'Timeout': 'timeout', 'Access denied': 'access_denied', 'CAPTCHA': 'captcha',
     'Too many requests': 'rate_limited', 'HTTP error': 'http_error',
@@ -82,11 +82,13 @@ def _normalize(raw: dict[str, object], max_results: int) -> ProviderResult:
     if raw.get('error') is not None or raw.get('redirect_url') is not None:
         raise _invalid('error/redirect_url')
     failure_metadata: list[dict[str, object]] = []
+    names_truncated = False
     for failure in failures:
         if (not isinstance(failure, list) or len(failure) != 2
                 or not isinstance(failure[1], str)):
             raise _invalid('unresponsive_engines')
-        engine = _engine_name(failure[0])
+        engine, truncated = _engine_name(failure[0])
+        names_truncated = names_truncated or truncated
         reason = failure[1].removeprefix('Suspended: ')
         # Unknown upstream messages are deliberately classified, never echoed.
         category = _FAILURE_REASONS[reason] if reason in _FAILURE_REASONS else 'unknown'
@@ -101,7 +103,8 @@ def _normalize(raw: dict[str, object], max_results: int) -> ProviderResult:
     engines: list[str] = []
     metadata: dict[str, object] = {
         'degraded': bool(failures), 'unresponsive_engines': failure_metadata,
-        'engines': engines, 'truncated': len(failures) > MAX_ENGINE_METADATA or len(rows) > max_results,
+        'engines': engines,
+        'truncated': names_truncated or len(failures) > MAX_ENGINE_METADATA or len(rows) > max_results,
     }
     result = ProviderResult({'query': query, 'results': results, 'provider_metadata': {'rustxng': metadata}}, ())
     for index, row in enumerate(rows):
@@ -114,7 +117,7 @@ def _normalize(raw: dict[str, object], max_results: int) -> ProviderResult:
         if ((title is not None and not isinstance(title, str)) or 'content' not in row
                 or (content is not None and not isinstance(content, str))):
             raise _invalid('results[].title/content')
-        row_engines: list[str] = []
+        row_engines: list[tuple[str | None, bool]] = []
         if 'engine' in row:
             row_engines.append(_engine_name(row['engine']))
         if 'engines' in row:
@@ -131,7 +134,11 @@ def _normalize(raw: dict[str, object], max_results: int) -> ProviderResult:
         results.append({'url': url,
                         'title': normalized_title[:MAX_TITLE_CHARS] if normalized_title is not None else None,
                         'content': normalized_content[:MAX_SNIPPET_CHARS] if normalized_content is not None else None})
-        for engine in row_engines:
+        for engine, truncated in row_engines:
+            if truncated:
+                metadata['truncated'] = True
+            if engine is None:
+                continue
             if engine not in engines:
                 if len(engines) < MAX_ENGINE_METADATA:
                     engines.append(engine)
@@ -157,10 +164,26 @@ def _without_controls(value: str) -> str:
                    or not unicodedata.category(char).startswith('C'))
 
 
-def _engine_name(value: object) -> str:
-    if not isinstance(value, str) or re.fullmatch(r'[A-Za-z0-9_. -]{1,64}', value) is None:
+def _engine_name(value: object) -> tuple[str | None, bool]:
+    """Projects a configurable display name into bounded, inert metadata.
+
+    Args:
+        value: Upstream engine display name, not a restricted identifier.
+
+    Returns:
+        Escaped name or None when it cannot be displayed within the limit,
+        and whether removal of characters or omission lost information.
+
+    Raises:
+        GearError: If the name is not a nonblank string.
+    """
+    if not isinstance(value, str) or not value.strip():
         raise _invalid('engine')
-    return value
+    text = ''.join(char for char in value if not unicodedata.category(char).startswith('C'))
+    escaped = html.escape(text, quote=False)
+    if not escaped.strip() or len(escaped) > MAX_ENGINE_NAME_CHARS:
+        return None, True
+    return escaped, text != value
 
 
 def _invalid(field: str) -> GearError:

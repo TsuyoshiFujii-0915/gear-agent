@@ -410,7 +410,11 @@ HTML 記号をエスケープした後に上限を適用します。query は JS
 16 KiB 以内、結果全体は provider / usage を含め `json.dumps(..., ensure_ascii=True)` で
 64 KiB 以内です。全体上限では末尾の結果から除去します。
 `provider_metadata.rustxng.truncated` は件数・title・snippet・metadata のいずれかを
-切り詰めた場合に `true` になります。engine 名は64文字以内、engine 一覧と障害一覧は各32件までです。
+切り詰めた場合に `true` になります。engine 表示名は括弧・日本語などの Unicode を受け付け、
+制御文字を除去して HTML 記号をエスケープします。エスケープ後に64文字を超える名前、
+または制御文字除去後に表示内容が残らない名前は一覧から省略し、障害情報では `engine = null` にします。
+名前の省略・制御文字除去も `truncated = true` で示し、検索結果と `degraded`・障害分類は保持します。
+engine 一覧と障害一覧は各32件までです。文字列以外・空白だけの名前は不正応答として拒否します。
 
 `provider_metadata.rustxng.degraded` はエンジン障害を伴う検索で `true` になり、
 `unresponsive_engines` に engine 名・固定分類の reason・suspended を記録します。
