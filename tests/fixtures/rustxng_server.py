@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from threading import Thread
 from urllib.parse import parse_qs
 import json
@@ -10,6 +11,14 @@ import os
 import sys
 import time
 import tomllib
+
+
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    """Serves the numeric loopback address without consulting external DNS."""
+
+    def server_bind(self) -> None:
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
 
 def main() -> None:
@@ -54,7 +63,7 @@ def main() -> None:
     port = int(args[args.index('--port') + 1])
     assert str(port) == os.environ['SEARXNG_PORT']
     assert args[args.index('--bind') + 1] == '127.0.0.1'
-    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server = LoopbackHTTPServer(('127.0.0.1', port), Handler)
     server.daemon_threads = True
     def idle() -> None:
         seconds = int(os.environ['RUSTXNG_IDLE_TIMEOUT']) * settings.get('fixture_idle_scale', 1)
