@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 from pathlib import Path
-from typing import Mapping, Protocol, Any, TYPE_CHECKING
+from typing import Mapping, Protocol, Any, BinaryIO, TYPE_CHECKING
 import errno
 import json
 import os
@@ -179,9 +179,7 @@ class RustXNGManager:
         settings = b''
         if options.settings_path is not None:
             try:
-                if not options.settings_path.is_file():
-                    raise ValueError('Settings must be a regular file')
-                with options.settings_path.open('rb') as stream:
+                with _open_regular_input(options.settings_path) as stream:
                     settings = stream.read(1024 * 1024 + 1)
                 if len(settings) > 1024 * 1024:
                     raise ValueError('Settings size')
@@ -196,19 +194,45 @@ class RustXNGManager:
                 path = Path(environment[name])
                 if not path.is_absolute():
                     raise failure('environment_invalid', 'RustXNG CA paths must be absolute.')
-                if name == 'SSL_CERT_FILE':
-                    ca_identity[name] = binary_digest(path)
-                else:
-                    ca_identity[name] = sha256(encode([(str(p), binary_digest(p)) for p in sorted(path.iterdir()) if p.is_file()])).hexdigest()
+                try:
+                    if name == 'SSL_CERT_FILE':
+                        ca_identity[name] = binary_digest(path)
+                    else:
+                        ca_identity[name] = sha256(encode([(str(p), binary_digest(p)) for p in sorted(path.iterdir()) if p.is_file()])).hexdigest()
+                except OSError as error:
+                    raise failure('environment_invalid', f'RustXNG {name} must reference readable regular CA files '
+                                  f'(errno {error.errno}).') from None
         return {'schema': SCHEMA, 'binary_path': str(binary), 'binary_digest': digest,
                 'settings_digest': sha256(settings).hexdigest(), 'environment': environment,
                 'ca_identity': ca_identity, 'port': options.port,
                 'idle_timeout_seconds': options.idle_timeout_seconds}, settings
 
 
+def _open_regular_input(path: Path) -> BinaryIO:
+    """Opens a regular input without waiting for a FIFO writer.
+
+    Args:
+        path: Binary, settings or CA path; symlinks to regular inputs are allowed.
+
+    Returns:
+        Binary stream whose opened descriptor has been checked with fstat.
+
+    Raises:
+        OSError: If the input cannot be opened or is not a regular file.
+    """
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, 'RustXNG input must be a regular file', str(path))
+        return os.fdopen(fd, 'rb')
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def binary_digest(path: Path) -> str:
     digest = sha256()
-    with path.open('rb') as stream:
+    with _open_regular_input(path) as stream:
         while block := stream.read(1024 * 1024):
             digest.update(block)
     return digest.hexdigest()
