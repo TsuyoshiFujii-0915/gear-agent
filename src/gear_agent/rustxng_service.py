@@ -212,7 +212,7 @@ def serve(work: Path, coordination: int, lease: int, control_fd: int) -> None:
                         category = log.category
                         break
                     try:
-                        identification = probe.check(port, min(deadline, time.monotonic() + 0.5), child)
+                        identification = probe.check(port, deadline, child)
                         if child.poll() is not None:
                             category = 'early_exit'
                             break
@@ -220,7 +220,13 @@ def serve(work: Path, coordination: int, lease: int, control_fd: int) -> None:
                         break
                     except (httpx.ConnectError, ListenerNotReady):
                         time.sleep(min(0.025, remaining(deadline)))
-                    except (httpx.HTTPError, GearError, ValueError, TypeError, AttributeError):
+                    except httpx.TimeoutException:
+                        category = 'deadline'
+                        break
+                    except GearError as error:
+                        category = 'deadline' if error.error_type == 'rustxng_startup_timeout' else 'identity'
+                        break
+                    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
                         category = 'identity'
                         break
                 else:
