@@ -1,3 +1,4 @@
+from functools import partial
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
@@ -11,7 +12,7 @@ import pytest
 from gear_agent.cli import run_cli
 from gear_agent.errors import GearError
 from gear_agent.rustxng_setup import (
-    PINNED, Release, host_target, install_release, native_target,
+    PINNED, Release, read_release_asset, host_target, install_release, native_target,
 )
 
 
@@ -113,7 +114,7 @@ def test_failed_download_never_publishes(tmp_path: Path, executable: Path, fault
     old = root / 'old'
     old.write_text('untouched')
     with httpx.Client(transport=httpx.MockTransport(api.respond)) as client, pytest.raises(GearError):
-        install_release(root, api.target, api.release, client)
+        install_release(root, api.target, api.release, partial(read_release_asset, client))
     assert list(root.rglob('rustxng')) == [] and list(root.rglob('manifest.json')) == []
     assert old.read_text() == 'untouched'
 
@@ -123,7 +124,7 @@ def test_concurrent_setup_reuse_and_conflicts(tmp_path: Path, executable: Path) 
     root = tmp_path / 'installs'
     with httpx.Client(transport=httpx.MockTransport(api.respond)) as client:
         with ThreadPoolExecutor(2) as workers:
-            futures = [workers.submit(install_release, root, api.target, api.release, client) for _ in range(2)]
+            futures = [workers.submit(install_release, root, api.target, api.release, partial(read_release_asset, client)) for _ in range(2)]
             paths = [f.result().binary for f in futures]
         assert paths[0] == paths[1]
         assert (paths[0].parent / 'LICENSE').read_bytes() == b'license'
@@ -131,12 +132,12 @@ def test_concurrent_setup_reuse_and_conflicts(tmp_path: Path, executable: Path) 
         paths[0].unlink()
         paths[0].symlink_to(executable)
         with pytest.raises(GearError):
-            install_release(root, api.target, api.release, client)
+            install_release(root, api.target, api.release, partial(read_release_asset, client))
         assert paths[0].is_symlink()
         paths[0].unlink()
         paths[0].write_bytes(b'conflict')
         with pytest.raises(GearError):
-            install_release(root, api.target, api.release, client)
+            install_release(root, api.target, api.release, partial(read_release_asset, client))
         assert paths[0].read_bytes() == b'conflict'
 
 
@@ -144,4 +145,4 @@ def test_missing_release_target_does_not_contact_network(tmp_path: Path) -> None
     def unexpected(request: httpx.Request) -> httpx.Response:
         pytest.fail(str(request.url))
     with httpx.Client(transport=httpx.MockTransport(unexpected)) as client, pytest.raises(GearError, match='external'):
-        install_release(tmp_path, 'aarch64-unknown-linux-musl', PINNED, client)
+        install_release(tmp_path, 'aarch64-unknown-linux-musl', PINNED, partial(read_release_asset, client))

@@ -37,7 +37,8 @@ Rosetta で x86_64 Python が動く場合も `sysctl.proc_translated` を確認�
 v0.26.0 GNU 版のビルド基準は glibc 2.35 です。Dev Container で動かす Gear はコンテナ内の
 Linux を判定します。[公開時の資産一覧](https://github.com/sahenjp/RustXNG/releases/expanded_assets/v0.26.0)
 
-公式取得では同一タグの release listing、正確なファイル名の `.sha256` と Gear 内の固定値を
+公式取得は一覧と各ファイルそれぞれに 120 秒の期限を設け、リダイレクトと HTTP ヘッダー待ちも含めて計測します。
+同一タグの release listing、正確なファイル名の `.sha256` と Gear 内の固定値を
 照合し、LICENSE・NOTICE も検証してから実行します。同一配布元の checksum は整合性の
 確認です。独立した署名・macOS 公証は別途確認が必要です。実行が拒否された場合は
 セットアップが表示する errno または終了コードを確認し、macOS では
@@ -91,6 +92,7 @@ RustXNG が終了し、次回の通常起動または検索が復帰させます
 のサービスを起動しません。起動中の診断は HTTP アクセスになるため idle 時間を更新します。
 
 診断は managed の実行ファイル・所有状態、`/healthz`、`/config` の識別結果を順に表示します。
+各診断 GET の期限は `timeout_seconds` で、接続開始からヘッダー・本文の受信までに適用されます。
 v0.26.0 の `/config` は検索形式を返しません。3 行目だけが本番 provider で query を送り、
 JSON 検索を最大 5 件・本文なしで確認します。キーレスでも選択された上流に検索語が届きます。
 0 件、結果を伴うエンジン障害、0 件かつ障害、HTTP 429 は区別して表示します。

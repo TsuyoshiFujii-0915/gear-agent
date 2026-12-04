@@ -1,8 +1,9 @@
 """Explicit native RustXNG installation and registration."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,6 +22,7 @@ import time
 import httpx
 
 from gear_agent.errors import GearError
+from gear_agent.rustxng_http import read_before_deadline
 from gear_agent.rustxng_manager import binary_digest, open_regular_input
 from gear_agent.rustxng_state import encode, private_directory, private_open, read_json
 
@@ -41,6 +43,7 @@ PINNED = Release('v0.26.0', 'fef998b69cc1882a9258a7f2cba59bf77793d729', {
     'NOTICE': '56bcb799330f38ca4f3c47541495a8b088504e379b15a22c20b7f6e886abe6ee',
 })
 REPOSITORIES = ('sahenjp/RustXNG', 'RustXNG/RustXNG')
+DOWNLOAD_DEADLINE_SECONDS = 120
 MAX_BINARY = 64 * 1024 * 1024
 VERSION = re.compile(r'RustXNG ([0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)')
 
@@ -127,8 +130,7 @@ def _version(binary: Path, target: str, work: Path) -> str:
     return match[1]
 
 
-def _download(client: httpx.Client, url: str, limit: int) -> bytes:
-    deadline = time.monotonic() + 120
+def read_release_asset(client: httpx.Client, url: str, limit: int) -> bytes:
     for _ in range(5):
         parts = urlsplit(url)
         if (parts.scheme != 'https' or parts.netloc not in {
@@ -152,8 +154,8 @@ def _download(client: httpx.Client, url: str, limit: int) -> bytes:
                     raise setup_error('GitHub returned HTML or an unsupported content encoding.')
                 data = bytearray()
                 for chunk in response.iter_bytes():
-                    if time.monotonic() >= deadline or len(data) + len(chunk) > limit:
-                        raise setup_error('GitHub download exceeded its deadline or size limit.')
+                    if len(data) + len(chunk) > limit:
+                        raise setup_error('GitHub download exceeded its size limit.')
                     data.extend(chunk)
                 if length is not None and len(data) != int(length):
                     raise setup_error('GitHub download ended before its declared length.')
@@ -165,8 +167,22 @@ def _download(client: httpx.Client, url: str, limit: int) -> bytes:
     raise setup_error('Too many GitHub download redirects.')
 
 
-def _asset_urls(client: httpx.Client, release: Release, names: tuple[str, ...]) -> dict[str, str]:
-    raw = _download(client, f'https://api.github.com/repos/{REPOSITORIES[0]}/releases/tags/{release.tag}', 1024 * 1024)
+def release_client() -> httpx.Client:
+    return httpx.Client(trust_env=False)
+
+
+def _fetch_asset(make_client: Callable[[], httpx.Client], url: str, limit: int) -> bytes:
+    with make_client() as client:
+        return read_release_asset(client, url, limit)
+
+
+def _download(url: str, limit: int) -> bytes:
+    return read_before_deadline(partial(_fetch_asset, release_client, url, limit),
+                                DOWNLOAD_DEADLINE_SECONDS, 'GitHub download', setup_error)
+
+
+def _asset_urls(download: Callable[[str, int], bytes], release: Release, names: tuple[str, ...]) -> dict[str, str]:
+    raw = download(f'https://api.github.com/repos/{REPOSITORIES[0]}/releases/tags/{release.tag}', 1024 * 1024)
     try:
         listing = json.loads(raw)
         if listing['tag_name'] != release.tag or not isinstance(listing['assets'], list):
@@ -244,14 +260,14 @@ def _publish(stage: Path, install: Installation) -> None:
     stage.rename(install.directory)
 
 
-def install_release(root: Path, target: str, release: Release, client: httpx.Client) -> Installation:
+def install_release(root: Path, target: str, release: Release, download: Callable[[str, int], bytes]) -> Installation:
     """Verifies all release inputs before executing or publishing the binary.
 
     Args:
         root: Private installation directory.
         target: Native release target from platform detection.
         release: Pinned upstream tag, commit and asset digests.
-        client: HTTPS transport for the official release and its assets.
+        download: Bounded HTTPS read for the official listing or one asset.
 
     Returns:
         The installed or revalidated versioned location.
@@ -274,17 +290,17 @@ def install_release(root: Path, target: str, release: Release, client: httpx.Cli
                 _match_file(directory / notice, release.digests[notice])
             return install
         sidecar = name + '.sha256'
-        urls = _asset_urls(client, release, (name, sidecar, 'LICENSE', 'NOTICE'))
+        urls = _asset_urls(download, release, (name, sidecar, 'LICENSE', 'NOTICE'))
         with TemporaryDirectory(dir=directory.parent) as temp:
             work = Path(temp)
             stage = work / 'installation'
             stage.mkdir(mode=0o700)
-            checksum = _download(client, urls[sidecar], 512)
+            checksum = download(urls[sidecar], 512)
             if not re.fullmatch(install.sha256.encode() + rb' [ *]' + re.escape(name.encode()) + rb'\n?', checksum):
                 raise setup_error('Release checksum does not match the pinned digest and exact asset name.')
             for asset, filename, limit in ((name, 'rustxng', MAX_BINARY), ('LICENSE', 'LICENSE', 128 * 1024),
                                            ('NOTICE', 'NOTICE', 128 * 1024)):
-                data = _download(client, urls[asset], limit)
+                data = download(urls[asset], limit)
                 if sha256(data).hexdigest() != release.digests[asset]:
                     raise setup_error(f'SHA-256 mismatch for {asset}.')
                 (stage / filename).write_bytes(data)
@@ -344,7 +360,6 @@ def setup(source: str | Path, environment: Mapping[str, str]) -> Installation:
     try:
         if isinstance(source, Path):
             return register_binary(root, source, target)
-        with httpx.Client(trust_env=False) as client:
-            return install_release(root, target, PINNED, client)
+        return install_release(root, target, PINNED, _download)
     except subprocess.TimeoutExpired:
         raise setup_error('Native platform or version check timed out.') from None

@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 import json
 import subprocess
@@ -6,7 +7,7 @@ import httpx
 import pytest
 
 from gear_agent.errors import GearError
-from gear_agent.rustxng_setup import install_release
+from gear_agent.rustxng_setup import install_release, read_release_asset
 from tests.test_rustxng_setup import ReleaseAPI
 
 
@@ -29,6 +30,6 @@ def test_incomplete_release_does_not_run_even_a_valid_binary(tmp_path: Path) -> 
         return api.respond(request)
 
     with httpx.Client(transport=httpx.MockTransport(download)) as client, pytest.raises(GearError, match='404'):
-        install_release(root, api.target, api.release, client)
+        install_release(root, api.target, api.release, partial(read_release_asset, client))
     assert not marker.exists() and not list(root.rglob('manifest.json'))
     assert api.asset in api.paths

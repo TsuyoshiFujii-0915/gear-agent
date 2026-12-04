@@ -4,18 +4,19 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 import json
 import platform
 import re
-import time
 
 import httpx
 
 from gear_agent.config import load_rustxng_check_config
 from gear_agent.errors import GearError
 from gear_agent.rustxng_config import RustXNGSearchOptions, identified_version
+from gear_agent.rustxng_http import read_before_deadline
 from gear_agent.rustxng_manager import RustXNGManager, build_rustxng_manager, open_regular_input
 from gear_agent.rustxng_setup import check_architecture, native_target
 from gear_agent.tools.providers.rustxng import RustXNGSearchProvider
@@ -25,24 +26,24 @@ def _failure(message: str) -> GearError:
     return GearError('rustxng_check_failed', message, 'rustxng_check', True, {})
 
 
-def _get(client: httpx.Client, endpoint: str, route: str, timeout: int) -> bytes:
-    deadline = time.monotonic() + timeout
+def _get(endpoint: str, route: str, headers: dict[str, str], trust_env: bool, timeout: int) -> bytes:
     try:
-        request = client.build_request('GET', endpoint.rstrip('/') + route, timeout=timeout)
-        response = client.send(request, stream=True, follow_redirects=False)
-        try:
-            if response.status_code != 200:
-                raise _failure(f'{route} returned HTTP {response.status_code}.')
-            if response.headers.get('content-encoding', 'identity').lower() != 'identity':
-                raise _failure(f'{route} returned unsupported content encoding.')
-            body = bytearray()
-            for chunk in response.iter_raw():
-                if len(body) + len(chunk) > 256 * 1024 or time.monotonic() >= deadline:
-                    raise _failure(f'{route} exceeded its byte limit or deadline.')
-                body.extend(chunk)
-            return bytes(body)
-        finally:
-            response.close()
+        with httpx.Client(headers=headers, trust_env=trust_env, follow_redirects=False) as client:
+            request = client.build_request('GET', endpoint.rstrip('/') + route, timeout=timeout)
+            response = client.send(request, stream=True)
+            try:
+                if response.status_code != 200:
+                    raise _failure(f'{route} returned HTTP {response.status_code}.')
+                if response.headers.get('content-encoding', 'identity').lower() != 'identity':
+                    raise _failure(f'{route} returned unsupported content encoding.')
+                body = bytearray()
+                for chunk in response.iter_raw():
+                    if len(body) + len(chunk) > 256 * 1024:
+                        raise _failure(f'{route} exceeded its byte limit.')
+                    body.extend(chunk)
+                return bytes(body)
+            finally:
+                response.close()
     except httpx.HTTPError as exc:
         raise _failure(f'{route} request failed ({type(exc).__name__}).') from None
 
@@ -84,11 +85,14 @@ def check(path: Path, query: str | None, environment: Mapping[str, str]) -> None
     headers = {'Accept-Encoding': 'identity'}
     if config.api_key is not None:
         headers['Authorization'] = 'Bearer ' + config.api_key
-    with httpx.Client(headers=headers, trust_env=manager is None, follow_redirects=False) as client:
-        if _get(client, endpoint, '/healthz', config.timeout_seconds).strip() != b'OK':
-            raise _failure('/healthz returned an unexpected response.')
-        print('Health: OK')
-        raw = _get(client, endpoint, '/config', config.timeout_seconds)
+    def read_route(route: str) -> bytes:
+        read = partial(_get, endpoint, route, headers, manager is None, config.timeout_seconds)
+        return read_before_deadline(read, config.timeout_seconds, route, _failure)
+
+    if read_route('/healthz').strip() != b'OK':
+        raise _failure('/healthz returned an unexpected response.')
+    print('Health: OK')
+    raw = read_route('/config')
     try:
         metadata = json.loads(raw)
     except (ValueError, RecursionError):
