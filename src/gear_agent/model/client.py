@@ -158,7 +158,7 @@ class ModelClient:
                     'model_client', True, {'status': 400},
                 ) from None
             raise
-        validate_new_call_ids(received.response, prior_ids)
+        validate_new_call_ids(received, prior_ids)
         return received
 
     def _send_response(

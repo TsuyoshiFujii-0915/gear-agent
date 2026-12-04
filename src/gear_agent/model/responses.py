@@ -178,17 +178,17 @@ def _call_history_error(message: str, index: int) -> GearError:
     return gear_error('history_shape_invalid', message, 'responses', True, {'input_index': index})
 
 
-def validate_new_call_ids(response: dict[str, Any], history_ids: set[str]) -> None:
+def validate_new_call_ids(received: ReceivedResponse, history_ids: set[str]) -> None:
     """Rejects ambiguous calls before a completed response can enter the session.
 
     Args:
-        response: Canonical JSON or assembled SSE response.
+        received: Canonical JSON or assembled SSE response with its terminal statistics.
         history_ids: IDs already present in the dispatched input.
 
     Raises:
-        GearError: If any call ID is absent, empty or already used.
+        ResponseFailure: If any call ID is absent, empty or already used.
     """
-    output = response.get('output')
+    output = received.response.get('output')
     if not isinstance(output, list):
         return  # Other output shapes retain the adapter's existing on-demand validation.
     seen = history_ids.copy()
@@ -196,8 +196,10 @@ def validate_new_call_ids(response: dict[str, Any], history_ids: set[str]) -> No
         if isinstance(item, dict) and item.get('type') == 'function_call':
             call_id = item.get('call_id')
             if not isinstance(call_id, str) or not call_id or call_id in seen:
-                raise gear_error('response_shape_invalid', 'Expected a unique nonempty function_call.call_id.',
-                                 'responses', True, {'output_index': index})
+                raise ResponseFailure(
+                    'response_shape_invalid', 'Expected a unique nonempty function_call.call_id.',
+                    'responses', True, {'output_index': index}, received.statistics,
+                )
             seen.add(call_id)
 
 

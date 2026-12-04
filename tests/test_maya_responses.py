@@ -16,6 +16,7 @@ from gear_agent.config import AppConfig, ReasoningReplayMode, load_config
 from gear_agent.errors import GearError
 from gear_agent.runtime import AgentRuntime, build_agent_runtime
 from gear_agent.tui import performance_values
+from tests.test_generation_config import wire_response
 from tests.test_headless import json_response, model_endpoint, tool_call
 from tests.test_model_check import Endpoint, endpoint
 from tests.test_request_telemetry import configuration, records
@@ -151,6 +152,31 @@ def test_malformed_call_batch_cannot_dispatch(tmp_path: Path, case: str) -> None
     assert (tmp_path / 'completed.txt').read_text() == 'accepted'
     assert not (tmp_path / 'late.txt').exists()
     assert len(requests) == 2
+
+
+@pytest.mark.parametrize('stream', [False, True], ids=['json', 'sse'])
+def test_duplicate_call_ids_preserve_terminal_statistics(tmp_path: Path, stream: bool) -> None:
+    body = terminal('pair')
+    _, read, write = body['output']
+    write['call_id'] = read['call_id']
+    with model_endpoint([wire_response(body, stream)]) as (url, requests):
+        agent = runtime(configuration(tmp_path, url, stream))
+        with pytest.raises(GearError) as caught:
+            agent.loop.run_turn('s', 'go', 2, 4, 2)
+
+    assert caught.value.error_type == 'response_shape_invalid'
+    assert len(requests) == 1
+    assert [event['kind'] for event in agent.store.load('s')] == ['user_input']
+    assert not (tmp_path / 'result.txt').exists()
+    row, = records(tmp_path)
+    assert row['statistics_reason'] is None
+    statistics = row['statistics']
+    assert [statistics[key]['value'] for key in ('input_tokens', 'output_tokens', 'total_tokens')] == [8, 2, 10]
+    assert statistics['cached_tokens']['value'] == 3
+    assert statistics['cache_hit_ratio']['value'] == 3 / 8
+    assert row['status'] == 'invalid_response'
+    assert row['error']['type'] == 'response_shape_invalid'
+    assert row['usage'] is None
 
 
 @pytest.mark.parametrize('status', [200, 400, 401, 403, 503])
