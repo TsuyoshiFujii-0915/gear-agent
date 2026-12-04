@@ -51,6 +51,8 @@ uv run gear init --scope user
 
 Strata の Qwen モデルを使う場合は、ローカル・Docker・SSH の構成別に接続先と検証手順を選べます。[Strata の導入と疎通確認](examples/strata/README.md)
 
+Project Maya v1.1.56 の Responses 接続、strict ツール使用時の表示、GPU 不要の検証結果は [Maya の設定例と互換性](examples/maya/README.md) を参照してください。
+
 設定ファイルは、カレントディレクトリから親ディレクトリへ向かって
 プロジェクトスコープの `.gear/config.toml` を探索し、最初に見つかったものを読み込みます。
 見つからない場合はユーザースコープの `~/.gear/config.toml` を読み込みます。
