@@ -396,6 +396,9 @@ def _read_config(path: Path) -> dict[str, object]:
             True,
             {"path": str(path), "reason": str(exc)},
         ) from exc
+    except UnicodeDecodeError as exc:
+        raise gear_error("config_parse_failed", "Gear config must contain UTF-8 TOML.",
+                         "config", True, {"path": str(path)}) from exc
     except tomllib.TOMLDecodeError as exc:
         raise gear_error(
             "config_parse_failed",
@@ -775,6 +778,15 @@ def _load_web_search_config(
         api_key=_required_secret(api_key_env, environment, "web_search.api_key_env"),
         max_results=max_results, timeout_seconds=timeout, provider=provider, options=vendor,
     )
+
+
+def load_rustxng_check_config(path: Path, environment: Mapping[str, str]) -> RustXNGSearchConfig:
+    """Reads only the selected RustXNG provider for a standalone diagnostic."""
+    table = _required_table(_read_config(path), "web_search")
+    if table.get("provider") != "rustxng":
+        raise gear_error("config_value_invalid", "Select rustxng in web_search.provider.",
+                         "config", True, {"origin": "web_search.provider"})
+    return _load_rustxng_search_config(table, environment)
 
 
 def _load_rustxng_search_config(
