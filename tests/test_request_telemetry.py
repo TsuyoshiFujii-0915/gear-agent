@@ -148,8 +148,9 @@ def test_failed_request_after_success(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_headless_cache_coverage_and_shared_request_ids(tmp_path: Path) -> None:
     (tmp_path / 'data').write_text('file')
     call = tool_call('file_read', {'path': 'data'})
+    second_call = {**call, 'output': [{**call['output'][0], 'call_id': 'call-2'}]}
     bodies = [{**call, 'usage': {'input_tokens': 4, 'input_tokens_details': {'cached_tokens': 4}}},
-              {**call, 'usage': {'input_tokens': 36, 'input_tokens_details': {'cached_tokens': 0}}},
+              {**second_call, 'usage': {'input_tokens': 36, 'input_tokens_details': {'cached_tokens': 0}}},
               message('done')]
     with model_endpoint([json_response(b) for b in bodies]) as (url, requests):
         config = configuration(tmp_path, url, False)

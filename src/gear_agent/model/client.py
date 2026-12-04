@@ -10,7 +10,9 @@ from gear_agent.model.events import (
     ModelProgressEventSink,
     SilentModelProgressEventSink,
 )
-from gear_agent.model.responses import ReceivedResponse, validate_response_completion
+from gear_agent.model.responses import (
+    ReceivedResponse, history_call_ids, validate_new_call_ids, validate_response_completion,
+)
 from gear_agent.model.statistics import json_statistics
 from gear_agent.model.streaming import ResponsesStreamAssembler
 from gear_agent.model.transport import HttpTransport
@@ -139,8 +141,9 @@ class ModelClient:
         progress_sink: ModelProgressEventSink,
     ) -> ReceivedResponse:
         """Receives the canonical response and request-local observations together."""
+        prior_ids = history_call_ids(input_value)
         try:
-            return self._send_response(
+            received = self._send_response(
                 config, input_value, tools, instructions, timeout_seconds,
                 stream_idle_timeout_seconds, progress_sink,
             )
@@ -155,6 +158,8 @@ class ModelClient:
                     'model_client', True, {'status': 400},
                 ) from None
             raise
+        validate_new_call_ids(received.response, prior_ids)
+        return received
 
     def _send_response(
         self,
