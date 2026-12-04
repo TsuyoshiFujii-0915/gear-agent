@@ -8,9 +8,10 @@ import httpx
 
 from gear_agent.config import MAX_WEB_RESPONSE_BYTES
 from gear_agent.errors import GearError, gear_error
-from gear_agent.rustxng_config import RustXNGSearchConfig
+from gear_agent.rustxng_config import RustXNGSearchConfig, RustXNGSearchOptions
+from gear_agent.rustxng_manager import RustXNGReadiness
 from gear_agent.tools.providers.base import ProviderResult
-from gear_agent.tools.providers.http import WebHttpClient
+from gear_agent.tools.providers.http import WebHttpClient, WebRequestNotSent
 from gear_agent.tools.providers.urls import validate_reported_url
 
 
@@ -28,13 +29,15 @@ _FAILURE_REASONS = {
 
 
 class RustXNGSearchProvider:
-    """Search-only connection to an operator-managed external RustXNG server."""
+    """Search-only adapter with explicit optional native lifecycle preparation."""
 
     name = 'rustxng'
     display_name = 'RustXNG'
 
-    def __init__(self, config: RustXNGSearchConfig) -> None:
+    def __init__(self, config: RustXNGSearchConfig, manager: RustXNGReadiness | None = None) -> None:
+        """Uses no lifecycle dependency for external mode; managed requires one."""
         self._config = config
+        self._manager = manager
 
     @property
     def max_results(self) -> int:
@@ -63,12 +66,26 @@ class RustXNGSearchProvider:
         headers = {}
         if self._config.api_key is not None:
             headers['Authorization'] = f'Bearer {self._config.api_key}'
-        with httpx.Client(follow_redirects=False) as client:
-            raw = WebHttpClient(client, MAX_WEB_RESPONSE_BYTES).post_form(
-                self._config.options.base_url.rstrip('/') + '/search', headers,
-                {'q': query, 'format': 'json', 'max_results': str(self.max_results), 'include_raw_content': '0'},
-                self._config.timeout_seconds, 'web_search', 'rustxng',
-            )
+        options = self._config.options
+        if isinstance(options, RustXNGSearchOptions):
+            endpoint = options.base_url
+        elif self._manager is not None:
+            endpoint = self._manager.ensure_ready()
+        else:
+            raise gear_error('tool_config_invalid', 'Managed RustXNG requires an explicit lifecycle manager.',
+                             'web_search', True, {})
+        with httpx.Client(follow_redirects=False, trust_env=isinstance(options, RustXNGSearchOptions)) as client:
+            http = WebHttpClient(client, MAX_WEB_RESPONSE_BYTES)
+            payload = {'q': query, 'format': 'json', 'max_results': str(self.max_results), 'include_raw_content': '0'}
+            try:
+                raw = http.post_form(endpoint.rstrip('/') + '/search', headers, payload,
+                                     self._config.timeout_seconds, 'web_search', 'rustxng')
+            except WebRequestNotSent:
+                if self._manager is None or isinstance(options, RustXNGSearchOptions):
+                    raise
+                endpoint = self._manager.ensure_ready()
+                raw = http.post_form(endpoint + '/search', headers, payload,
+                                     self._config.timeout_seconds, 'web_search', 'rustxng')
         return _normalize(raw, self.max_results)
 
 

@@ -21,7 +21,7 @@ from gear_agent.errors import GearError, safe_error_payload
 from gear_agent.headless import (
     diagnostic_secrets, read_task_prompt, validate_headless_runtime,
 )
-from gear_agent.runtime import AgentRuntime, build_agent_runtime
+from gear_agent.runtime import AgentRuntime, build_agent_runtime, prepare_agent_runtime
 from gear_agent.observation import RunObserver
 from gear_agent.run_artifacts import run_with_artifacts
 from gear_agent.run_collector import EvalRunCollector
@@ -60,6 +60,8 @@ def run_cli(argv: list[str], environment: Mapping[str, str]) -> int:
     except GearError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        return 130
     return 0
 
 
@@ -208,6 +210,8 @@ def _run_tui(args: Namespace, environment: Mapping[str, str]) -> None:
         model_config=agent.config.model,
     )
     event_sink.bind(app)
+    validate_headless_runtime(agent)
+    prepare_agent_runtime(agent)
     app.run()
 
 
@@ -225,7 +229,7 @@ def _run_headless(args: Namespace, environment: Mapping[str, str]) -> int:
             result = run_with_artifacts(agent, session_id, prompt, args.run_dir, collector, environment)
         except GearError as exc:
             _print_headless_error(exc, secrets)
-            return 1 if exc.origin == "run_artifacts" else 3
+            return 1 if exc.origin in {"run_artifacts", "rustxng_managed"} else 3
         print(result.turn.final_text)
     except GearError as exc:
         _print_headless_error(exc, secrets)
