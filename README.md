@@ -352,8 +352,12 @@ JSONL・Jev・要約・再開は既存のツール結果契約を利用します
 ### RustXNG managed（Mac / Linux・検索のみ）
 
 ローカル利用の推奨構成です。**配置済みのネイティブ実行ファイル**を絶対パスで指定します。
-通常起動ではダウンロード・ビルド・更新・sudo・Docker 操作をしません。初回セットアップと
-実バイナリでの検証は #52 の対象です。既存の `[tool]` で `web_search = true` にします。
+初回は `gear rustxng setup --binary /absolute/path/to/rustxng` で信頼する実行ファイルを登録し、
+出力された設定例を使います。公式取得用の固定版は v0.26.0 です。2026-12-04 時点では
+公式 release API が HTTP 404 を返すため、新規ダウンロードは利用できません。
+起動後の診断は `gear --config gear.toml rustxng check` で実行できます。
+既存の `[tool]` で `web_search = true` にします。
+[ネイティブ導入・診断・環境別検証結果](docs/rustxng-setup.md)
 
 ```toml
 [web_search]
@@ -517,8 +521,8 @@ redirect・他 provider への fallback は行いません。externalはretryも
 externalではGearは確認のための自動 probe も行いません。
 [監査文書](https://github.com/sahenjp/RustXNG/blob/188f778e0acf460dbdf5010413f3f0aac6877d14/docs/AUDIT-2026-11-02.md)
 は旧 commit の調査であり、稼働版の修正済み保証として扱いません。
-通常テストはローカル HTTP fixture による契約検証です。実検索、検索品質、native / Docker の
-導入実測は今回の検証に含まず、明示 opt-in の後続検証で扱います。
+通常テストはローカル fixture による契約検証です。実バイナリと Docker を使った結果は
+[検証表](docs/rustxng-setup.md#検証記録)に記載しています。
 
 ### Exa Search / Contents
 

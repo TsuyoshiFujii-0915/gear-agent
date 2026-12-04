@@ -71,6 +71,25 @@ class RustXNGManager:
         except OSError as error:
             raise failure('local_io_failed', f'RustXNG managed local I/O failed (errno {error.errno}).') from None
 
+    def running_service(self) -> tuple[str, Path]:
+        """Authenticates existing state for these inputs without preparing a service."""
+        spec, _ = self._inputs()
+        identity = sha256(encode(spec)).hexdigest()
+        directory = self._root / identity
+        log = directory / 'run/server.log'
+        try:
+            state = read_json(directory / 'state.json')
+        except FileNotFoundError:
+            raise failure('not_running', f'No managed state for these inputs. Log location: {log}') from None
+        _validate_state(state, identity)
+        if state['status'] != 'ready':
+            raise failure('not_running', f'Managed RustXNG is not ready. Inspect {log}')
+        try:
+            endpoint = _request_ready(state, time.monotonic() + self._options.startup_timeout_seconds)
+        except GearError as error:
+            raise failure('not_running', f'{error.message} Log location: {log}') from None
+        return endpoint, log
+
     def _ensure(self, deadline: float) -> str:
         import fcntl
 
@@ -113,7 +132,8 @@ class RustXNGManager:
                 generation = secrets.token_hex(16)
                 work = directory / 'run'
                 private_directory(work)
-                atomic_bytes(work / 'settings.toml', settings)
+                if self._options.settings_path is not None:
+                    atomic_bytes(work / 'settings.toml', settings)
                 atomic_json(work / 'launch.json', {**spec, 'identity': identity,
                             'generation': generation, 'deadline': deadline, 'startup_timeout_seconds': self._options.startup_timeout_seconds})
                 with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as control:
@@ -179,7 +199,7 @@ class RustXNGManager:
         settings = b''
         if options.settings_path is not None:
             try:
-                with _open_regular_input(options.settings_path) as stream:
+                with open_regular_input(options.settings_path) as stream:
                     settings = stream.read(1024 * 1024 + 1)
                 if len(settings) > 1024 * 1024:
                     raise ValueError('Settings size')
@@ -202,13 +222,14 @@ class RustXNGManager:
                 except OSError as error:
                     raise failure('environment_invalid', f'RustXNG {name} must reference readable regular CA files '
                                   f'(errno {error.errno}).') from None
-        return {'schema': SCHEMA, 'binary_path': str(binary), 'binary_digest': digest,
+        return {**({'embedded_settings': True} if options.settings_path is None else {}),
+                'schema': SCHEMA, 'binary_path': str(binary), 'binary_digest': digest,
                 'settings_digest': sha256(settings).hexdigest(), 'environment': environment,
                 'ca_identity': ca_identity, 'port': options.port,
                 'idle_timeout_seconds': options.idle_timeout_seconds}, settings
 
 
-def _open_regular_input(path: Path) -> BinaryIO:
+def open_regular_input(path: Path) -> BinaryIO:
     """Opens a regular input without waiting for a FIFO writer.
 
     Args:
@@ -232,7 +253,7 @@ def _open_regular_input(path: Path) -> BinaryIO:
 
 def binary_digest(path: Path) -> str:
     digest = sha256()
-    with _open_regular_input(path) as stream:
+    with open_regular_input(path) as stream:
         while block := stream.read(1024 * 1024):
             digest.update(block)
     return digest.hexdigest()

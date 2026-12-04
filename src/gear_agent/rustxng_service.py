@@ -23,6 +23,7 @@ import httpx
 import psutil
 
 from gear_agent.errors import GearError
+from gear_agent.rustxng_config import identified_version
 from gear_agent.rustxng_manager import binary_digest
 from gear_agent.rustxng_state import (
     atomic_json, encode, failure, private_open, read_json,
@@ -138,12 +139,7 @@ def _probe(port: int, deadline: float, pid: int) -> dict[str, Any]:
         if bodies[0].strip() != b'OK':
             raise failure('identity_invalid', 'RustXNG health response is invalid.')
         config = json.loads(bodies[1])
-        version = config.get('version')
-        if (not isinstance(version, str) or not version.startswith('RustXNG ') or len(version) > 200
-                or not isinstance(config.get('engines'), list)
-                or not isinstance(config.get('brand'), dict)
-                or config['brand'].get('GIT_URL') not in {'https://github.com/sahenjp/RustXNG', 'https://github.com/RustXNG/RustXNG'}):
-            raise failure('identity_invalid', 'RustXNG config does not identify a supported service.')
+        version = identified_version(config)
         _require_listener(pid, port)
         return {'version': version, 'config_digest': sha256(encode(config)).hexdigest()}
 
@@ -187,8 +183,10 @@ def serve(work: Path, coordination: int, lease: int, control_fd: int) -> None:
         try:
             for attempt in range(3):
                 port = _choose_port(spec['port'])
-                argv = [spec['binary_path'], '--config', str(work / 'settings.toml'),
-                        '--bind', '127.0.0.1', '--port', str(port)]
+                argv = [spec['binary_path']]
+                if 'embedded_settings' not in spec:
+                    argv.extend(['--config', str(work / 'settings.toml')])
+                argv.extend(['--bind', '127.0.0.1', '--port', str(port)])
                 environment = {'PATH': os.defpath, 'HOME': str(work), 'RUST_LOG': 'info', **spec['environment'],
                                'SEARXNG_BIND_ADDRESS': '127.0.0.1', 'SEARXNG_PORT': str(port),
                                'RUSTXNG_IDLE_TIMEOUT': str(spec['idle_timeout_seconds'])}

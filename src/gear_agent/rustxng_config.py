@@ -121,3 +121,16 @@ def validate_rustxng_endpoint(value: str) -> str:
                          'web_search.rustxng.base_url requires an HTTP(S) URL without credentials, query or fragment.',
                          'config', True, {'origin': 'web_search.rustxng.base_url'}) from None
     return value
+
+
+def identified_version(config: object) -> str:
+    """Validates the upstream branding shared by readiness and diagnostics."""
+    if isinstance(config, dict):
+        version = config.get('version')
+        brand = config.get('brand')
+        if (isinstance(version, str) and version.startswith('RustXNG ') and len(version) <= 200
+                and isinstance(config.get('engines'), list) and isinstance(brand, dict)
+                and brand.get('GIT_URL') in ('https://github.com/sahenjp/RustXNG', 'https://github.com/RustXNG/RustXNG')):
+            return version
+    raise gear_error('rustxng_identity_invalid', 'RustXNG config does not identify a supported service.',
+                     'rustxng_managed', True, {})

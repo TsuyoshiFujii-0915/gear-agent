@@ -53,7 +53,9 @@ def run_cli(argv: list[str], environment: Mapping[str, str]) -> int:
     if args.command == "run":
         return _run_headless(args, environment)
     try:
-        if args.command == "init":
+        if args.command == "rustxng":
+            _run_rustxng(args, environment)
+        elif args.command == "init":
             _run_init(args, environment)
         else:
             _run_tui(args, environment)
@@ -118,6 +120,14 @@ def _build_parser() -> ArgumentParser:
         "--run-dir", type=Path,
         help="Exact new artifact directory; defaults to <workspace>/.gear/runs/<run-id>.",
     )
+    rustxng = subparsers.add_parser("rustxng", help="Set up or diagnose RustXNG search.")
+    commands = rustxng.add_subparsers(dest="operation", required=True)
+    setup = commands.add_parser("setup", help="Explicitly install a pinned release or register a trusted binary.")
+    source = setup.add_mutually_exclusive_group(required=True)
+    source.add_argument("--version", dest="setup_source", metavar="TAG", help="Exact release tag (v0.26.0). Downloads only from the official release.")
+    source.add_argument("--binary", dest="setup_source", metavar="PATH", type=Path, help="Absolute path to a trusted native RustXNG executable.")
+    check_server = commands.add_parser("check", help="Inspect the configured running service without starting it.")
+    check_server.add_argument("--search-query", help="Send this query once to RustXNG and its upstream search engines.")
     model_parser = subparsers.add_parser("model", help="Diagnose a model connection.")
     check = model_parser.add_subparsers(required=True).add_parser("check", help="Check the configured endpoint.")
     check.add_argument("--profile", choices=("generic", "strata", "maya"), default="generic",
@@ -128,6 +138,28 @@ def _build_parser() -> ArgumentParser:
                        help="Wall-clock limit for all diagnostic requests, including inference (default: 60).")
     check.add_argument("--json", action="store_true", help="Print the versioned JSON report.")
     return parser
+
+
+def _run_rustxng(args: Namespace, environment: Mapping[str, str]) -> None:
+    from gear_agent.rustxng_check import check
+    from gear_agent.rustxng_setup import setup
+
+    try:
+        if args.operation == "check":
+            check(_config_path(args, environment), args.search_query, environment)
+            return
+        install = setup(args.setup_source, environment)
+    except OSError as exc:
+        raise GearError("rustxng_local_io", f"RustXNG {args.operation}: {exc.strerror} (errno {exc.errno}). "
+                        "Check paths, permissions and OS execution protection.", "rustxng", True, {}) from None
+    print(f"RustXNG {install.version} ({install.target}, {install.source})")
+    print(f"SHA-256: {install.sha256}\nManifest: {install.directory / 'manifest.json'}")
+    print("Enable web_search in [tool]. Merge this example into your Gear config:")
+    print('[web_search]\nprovider = "rustxng"\nmax_results = 5\ntimeout_seconds = 20')
+    print('\n[web_search.rustxng]\nmode = "managed"')
+    print("binary_path = " + json.dumps(str(install.binary), ensure_ascii=False))
+    print('\nFor an existing server use this [web_search.rustxng] table instead:')
+    print('[web_search.rustxng]\nmode = "external"\nbase_url = "http://127.0.0.1:8888"')
 
 
 def _positive_seconds(value: str) -> int:
