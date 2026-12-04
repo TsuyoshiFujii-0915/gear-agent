@@ -187,8 +187,10 @@ def serve(work: Path, coordination: int, lease: int, control_fd: int) -> None:
         try:
             for attempt in range(3):
                 port = _choose_port(spec['port'])
-                argv = [spec['binary_path'], '--config', str(work / 'settings.toml'),
-                        '--bind', '127.0.0.1', '--port', str(port)]
+                argv = [spec['binary_path']]
+                if 'embedded_settings' not in spec:
+                    argv.extend(['--config', str(work / 'settings.toml')])
+                argv.extend(['--bind', '127.0.0.1', '--port', str(port)])
                 environment = {'PATH': os.defpath, 'HOME': str(work), 'RUST_LOG': 'info', **spec['environment'],
                                'SEARXNG_BIND_ADDRESS': '127.0.0.1', 'SEARXNG_PORT': str(port),
                                'RUSTXNG_IDLE_TIMEOUT': str(spec['idle_timeout_seconds'])}

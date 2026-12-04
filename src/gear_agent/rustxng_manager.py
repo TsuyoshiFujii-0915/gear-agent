@@ -113,7 +113,8 @@ class RustXNGManager:
                 generation = secrets.token_hex(16)
                 work = directory / 'run'
                 private_directory(work)
-                atomic_bytes(work / 'settings.toml', settings)
+                if self._options.settings_path is not None:
+                    atomic_bytes(work / 'settings.toml', settings)
                 atomic_json(work / 'launch.json', {**spec, 'identity': identity,
                             'generation': generation, 'deadline': deadline, 'startup_timeout_seconds': self._options.startup_timeout_seconds})
                 with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as control:
@@ -202,7 +203,8 @@ class RustXNGManager:
                 except OSError as error:
                     raise failure('environment_invalid', f'RustXNG {name} must reference readable regular CA files '
                                   f'(errno {error.errno}).') from None
-        return {'schema': SCHEMA, 'binary_path': str(binary), 'binary_digest': digest,
+        return {**({'embedded_settings': True} if options.settings_path is None else {}),
+                'schema': SCHEMA, 'binary_path': str(binary), 'binary_digest': digest,
                 'settings_digest': sha256(settings).hexdigest(), 'environment': environment,
                 'ca_identity': ca_identity, 'port': options.port,
                 'idle_timeout_seconds': options.idle_timeout_seconds}, settings
