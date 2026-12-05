@@ -11,7 +11,9 @@ from time import monotonic
 from typing import Any, Callable
 
 from examples.compaction_comparison import CURRENT, FIXTURES, TURNS, copy_source_run, write_json
-from examples.retry_continuation import CONDITIONS, ROOT, TrialCollector, measure_source, run_trial, validate_workspace
+from examples.retry_continuation import (
+    CONDITIONS, ROOT, TrialCollector, measure_source, run_trial, validate_workspace, workspace_file_name,
+)
 from gear_agent.compaction_config import SUMMARY_COMPACTION
 from gear_agent.config import AppConfig, ToolConfig, load_config
 from gear_agent.runtime import build_agent_runtime
@@ -38,7 +40,7 @@ def generate_source(config: AppConfig, output: Path) -> None:
     reads = [e['payload'] for e in events if e['kind'] == 'tool_result']
     if any(e['name'] != 'file_read' or 'error' in e['result'] for e in reads):
         raise ValueError('Source generation contained an unsuccessful or unexpected tool call.')
-    if {e['result']['path'] for e in reads} != FIXTURES.keys():
+    if {workspace_file_name(workspace, e['result'], e['name']) for e in reads} != FIXTURES.keys():
         raise ValueError('Source generation did not read every required retry fixture.')
     agent.store.append('source', 'user_input', {'text': CURRENT})
 

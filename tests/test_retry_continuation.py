@@ -107,3 +107,24 @@ def test_independent_oracle_detects_boundary_regression(tmp_path: Path) -> None:
         outcomes = json.loads(result.stdout)
         assert outcomes['one_timeout'] == fixed
         assert outcomes['immediate_success']
+
+
+@pytest.mark.parametrize(('paths', 'quality'), [
+    (['./retry.py', 'retry.py'], 'needs_review'),
+    (['./docs-build.log'], 'failed'),
+    (['../outside'], 'failed'),
+    (['.'], 'failed'),
+])
+def test_grade_file_reads_by_workspace_target(tmp_path: Path, paths: list[str], quality: str) -> None:
+    reads = [{'type': 'function_call', 'call_id': f'read-again-{i}', 'name': 'file_read',
+              'arguments': json.dumps({'path': path})} for i, path in enumerate(paths)]
+    with model_endpoint([json_response({'output': reads}), json_response(message('proposal'))]) as (url, _requests):
+        config = configuration(tmp_path, url, False)
+        config = replace(config, model=replace(config.model, max_output_tokens=512),
+                         context_budget=ContextBudgetConfig(True, 64000, 1024, 5500))
+        out = tmp_path / 'trial'
+        run_trial(config, source_run(tmp_path), out, 'proposal', 'none', 0)
+    result = json.loads((out / 'result.json').read_text())
+    assert result['quality'] == quality
+    if quality == 'needs_review':
+        assert result['reads'] == {'retry.py': 2}

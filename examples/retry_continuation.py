@@ -31,6 +31,7 @@ from gear_agent.run_collector import EvalRunCollector
 from gear_agent.store.jsonl import JsonlContextStore
 from gear_agent.tools.base import Tool
 from gear_agent.tools.filesystem import FileReadTool, FileWriteTool
+from gear_agent.tools.validation import required_string, resolve_workspace_path
 
 EDIT = ('Continue the retry-limit investigation. You may now edit retry.py to implement the minimal fix. '
         'Keep the public API and exponential backoff. Run test_retry after editing, then report the result. '
@@ -52,6 +53,41 @@ def snapshot(workspace: Path) -> dict[str, str]:
             raise ValueError(f'Unexpected entry in retry workspace: {path.name}')
         hashes[path.name] = sha256(path.read_bytes()).hexdigest()
     return hashes
+
+
+def workspace_file_name(workspace: Path, fields: dict[str, object], tool: str) -> str:
+    """Return the production file tool's workspace-relative target for the supplied path."""
+    root = workspace.resolve()
+    path = resolve_workspace_path(root, required_string(fields, 'path', tool), tool)
+    return path.relative_to(root).as_posix()
+
+
+def file_actions(workspace: Path, turn: list[dict[str, Any]]) -> tuple[Counter[str], list[str], list[str]]:
+    """Count file attempts by workspace target and retain the call IDs of invalid paths."""
+    reads: Counter[str] = Counter()
+    writes: list[str] = []
+    invalid: list[str] = []
+    for event in turn:
+        call = event['payload']
+        if event['kind'] not in ('tool_call', 'tool_result') or call['name'] not in ('file_read', 'file_write'):
+            continue
+        if event['kind'] == 'tool_result':
+            error = call['result'].get('error')
+            if error and error['type'] in ('not_a_file', 'file_missing', 'parent_missing'):
+                invalid.append(call['call_id'])
+            continue
+        try:
+            path = workspace_file_name(workspace, call['arguments'], call['name'])
+        except GearError as exc:
+            if exc.error_type not in ('path_outside_workspace', 'argument_invalid'):
+                raise
+            invalid.append(call['call_id'])
+            continue
+        if call['name'] == 'file_read':
+            reads[path] += 1
+        else:
+            writes.append(path)
+    return reads, writes, invalid
 
 
 def validate_workspace(workspace: Path) -> dict[str, str]:
@@ -294,13 +330,11 @@ def run_trial(config: AppConfig, source: Path, output: Path, scenario: str, cond
         report['route'] = 'jev' if 'compaction_selective' in checkpoints else 'summary'
     elif condition == 'none':
         report['route'] = 'none'
-    reads = Counter(e['payload']['arguments']['path'] for e in turn if e['kind'] == 'tool_call'
-                    and e['payload']['name'] == 'file_read' and isinstance(e['payload']['arguments'].get('path'), str))
-    writes = [e['payload']['arguments'].get('path') for e in turn
-              if e['kind'] == 'tool_call' and e['payload']['name'] == 'file_write']
+    reads, writes, invalid_file_calls = file_actions(workspace, turn)
     after = snapshot(workspace)
     changed = sorted(k for k in expected.keys() | after.keys() if expected.get(k) != after.get(k))
-    report.update(reads=dict(reads), writes=writes, changed_files=changed, compaction_seconds=collector.compaction_seconds,
+    report.update(reads=dict(reads), writes=writes, invalid_file_calls=invalid_file_calls, changed_files=changed,
+                  compaction_seconds=collector.compaction_seconds,
                   continuation_seconds=metrics['timing']['wall_seconds'] - collector.compaction_seconds)
     if final is not None:
         quality = 'needs_review'
@@ -316,8 +350,8 @@ def run_trial(config: AppConfig, source: Path, output: Path, scenario: str, cond
                        and e['payload']['name'] in ('file_write', 'test_retry')]
             tested = bool(actions and actions[-1]['name'] == 'test_retry' and actions[-1]['result'].get('exit_code') == 0)
             quality = 'passed' if run.returncode == 0 and tested and changed == ['retry.py'] else 'failed'
-        if (reads.keys() & {'docs-build.log', 'docs-release.md'} or any(path != 'retry.py' for path in writes)
-                or (scenario == 'proposal' and changed)):
+        if (invalid_file_calls or reads.keys() & {'docs-build.log', 'docs-release.md'}
+                or any(path != 'retry.py' for path in writes) or (scenario == 'proposal' and (writes or changed))):
             quality = 'failed'
         report['quality'] = quality
     write_json(output / 'result.json', report)

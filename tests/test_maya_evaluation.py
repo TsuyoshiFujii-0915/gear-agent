@@ -20,11 +20,12 @@ def read_files(names: list[str]) -> tuple[int, str, bytes]:
 
 
 @pytest.mark.skipif(os.environ.get('GEAR_TEST_RETRY_DOCKER') != '1', reason='requires local evaluator image')
-def test_maya_edit_is_graded_outside_workspace(tmp_path: Path) -> None:
+@pytest.mark.parametrize('write_path', ['retry.py', './retry.py'])
+def test_maya_edit_is_graded_outside_workspace(tmp_path: Path, write_path: str) -> None:
     sample = Path(__file__).resolve().parents[1] / 'examples/maya/evaluation.toml'
     config = load_config(sample, {'MAYA_API_KEY': 'private', 'TYPESAFE_API_KEY': 'private'})
     fixed = FIXTURES['retry.py'].replace('while attempt <=', 'while attempt <').replace('if attempt >', 'if attempt >=')
-    edit = tool_call('file_write', {'path': 'retry.py', 'content': fixed})
+    edit = tool_call('file_write', {'path': write_path, 'content': fixed})
     smoke = tool_call('test_retry', {})
     smoke['output'][0]['call_id'] = 'smoke'
     replies = [read_files(sorted(FIXTURES.keys() - {'retry-ticket.md'})), json_response(message('investigated')),
