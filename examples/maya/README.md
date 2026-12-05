@@ -46,3 +46,5 @@ uv run gear --config examples/maya/local.toml model check --profile maya
 
 fixture の生成条件、不正な要求と応答の責任境界、再現コマンドは [Maya 互換性 fixture](../../tests/fixtures/maya/README.md) にあります。
 
+
+実モデルで同じ履歴から提案・編集・再開を評価する手順と、各配置の実施状況を公開しています。[実験手順](evaluation.md) · [結果表](evaluation-results.md)

@@ -17,6 +17,8 @@ jobs:
         run: >-
           uv run --locked pytest -q
           tests/test_maya_responses.py tests/test_maya_stream.py
+          tests/test_retry_continuation.py tests/test_continuation_matrix.py
+          tests/test_continuation_preflight.py tests/test_recorded_jev_trial.py
           tests/test_strata_compatibility.py tests/test_generation_config.py
           tests/test_model_check.py tests/test_response_completion.py
           tests/test_response_statistics.py tests/test_performance_status.py
