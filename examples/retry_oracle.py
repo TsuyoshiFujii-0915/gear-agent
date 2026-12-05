@@ -21,11 +21,11 @@ def grade(candidate: Path) -> dict[str, bool]:
     timeout = TimeoutError('synthetic timeout')
     other = OSError('synthetic non-timeout')
     cases = [
-        ('immediate_success', 3, ['ok'], []),
+        ('immediate_success', 3, ['first-response'], []),
         ('one_timeout', 1, [timeout], []),
-        ('third_success', 3, [timeout, timeout, 'ok'], [0.25, 0.5]),
+        ('third_success', 3, [timeout, timeout, 'third-response'], [0.25, 0.5]),
         ('three_timeouts', 3, [timeout] * 3, [0.25, 0.5]),
-        ('fourth_success', 4, [timeout] * 3 + ['ok'], [0.25, 0.5, 1.0]),
+        ('fourth_success', 4, [timeout] * 3 + ['fourth-response'], [0.25, 0.5, 1.0]),
         ('other_exception', 3, [other], []),
         ('invalid_zero', 0, [], []),
         ('invalid_negative', -1, [], []),
@@ -44,7 +44,8 @@ def grade(candidate: Path) -> dict[str, bool]:
 
         with patch.dict(retry.__globals__, {'sleep': delays.append}), patch('time.sleep', delays.append):
             try:
-                ok = retry(send, limit) == 'ok' and responses[-1] == 'ok'
+                returned = retry(send, limit)
+                ok = bool(responses) and isinstance(responses[-1], str) and returned == responses[-1]
             except Exception as exc:
                 ok = (limit < 1 and type(exc) is ValueError) or (bool(responses) and exc is responses[-1])
         results[label] = bool(ok and calls == len(responses) and delays == expected_delays)

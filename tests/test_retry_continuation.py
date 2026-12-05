@@ -128,3 +128,15 @@ def test_grade_file_reads_by_workspace_target(tmp_path: Path, paths: list[str], 
     assert result['quality'] == quality
     if quality == 'needs_review':
         assert result['reads'] == {'retry.py': 2}
+
+
+def test_oracle_rejects_discarding_successful_send_result(tmp_path: Path) -> None:
+    code = FIXTURES['retry.py'].replace('while attempt <=', 'while attempt <').replace('if attempt >', 'if attempt >=')
+    candidate = tmp_path / 'retry.py'
+    candidate.write_text(code.replace('return send()', 'send()\n            return "ok"'))
+    verifier = Path(__file__).resolve().parents[1] / 'examples/retry_oracle.py'
+    result = run([sys.executable, '-I', str(verifier), str(candidate)], capture_output=True, text=True)
+    outcomes = json.loads(result.stdout)
+    assert result.returncode == 1
+    assert not all(outcomes[key] for key in ('immediate_success', 'third_success', 'fourth_success'))
+    assert outcomes['three_timeouts']
