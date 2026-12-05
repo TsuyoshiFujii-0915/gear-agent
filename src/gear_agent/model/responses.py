@@ -133,6 +133,76 @@ def extract_output_text(response: dict[str, Any]) -> str:
     return "".join(parts)
 
 
+def history_call_ids(input_value: object) -> set[str]:
+    """Checks call/result correlation in full-history input before dispatch.
+
+    Args:
+        input_value: String prompt or projected Responses input items.
+
+    Returns:
+        Call IDs reserved by this request's effective history.
+
+    Raises:
+        GearError: If calls lack unique IDs or their results cannot be matched.
+    """
+    seen: set[str] = set()
+    pending: set[str] = set()
+    returning_results = False
+    if not isinstance(input_value, list):
+        return seen
+    for index, item in enumerate(input_value):
+        if not isinstance(item, dict):
+            continue
+        kind = item.get('type', 'message')
+        call_id = item.get('call_id')
+        if kind == 'function_call_output':
+            if not isinstance(call_id, str) or call_id not in pending:
+                raise _call_history_error('Unmatched or duplicate function_call_output.', index)
+            pending.remove(call_id)
+            returning_results = bool(pending)
+        elif returning_results:
+            raise _call_history_error('Expected the remaining function_call_output items.', index)
+        elif kind == 'function_call':
+            if not isinstance(call_id, str) or not call_id or call_id in seen:
+                raise _call_history_error('Expected a unique nonempty function_call.call_id.', index)
+            seen.add(call_id)
+            pending.add(call_id)
+        elif pending and kind == 'message' and item.get('role') != 'assistant':
+            raise _call_history_error('Function calls need results before the next message.', index)
+    if pending:
+        raise _call_history_error('Missing function_call_output at end of input.', len(input_value))
+    return seen
+
+
+def _call_history_error(message: str, index: int) -> GearError:
+    return gear_error('history_shape_invalid', message, 'responses', True, {'input_index': index})
+
+
+def validate_new_call_ids(received: ReceivedResponse, history_ids: set[str]) -> None:
+    """Rejects ambiguous calls before a completed response can enter the session.
+
+    Args:
+        received: Canonical JSON or assembled SSE response with its terminal statistics.
+        history_ids: IDs already present in the dispatched input.
+
+    Raises:
+        ResponseFailure: If any call ID is absent, empty or already used.
+    """
+    output = received.response.get('output')
+    if not isinstance(output, list):
+        return  # Other output shapes retain the adapter's existing on-demand validation.
+    seen = history_ids.copy()
+    for index, item in enumerate(output):
+        if isinstance(item, dict) and item.get('type') == 'function_call':
+            call_id = item.get('call_id')
+            if not isinstance(call_id, str) or not call_id or call_id in seen:
+                raise ResponseFailure(
+                    'response_shape_invalid', 'Expected a unique nonempty function_call.call_id.',
+                    'responses', True, {'output_index': index}, received.statistics,
+                )
+            seen.add(call_id)
+
+
 def extract_function_calls(response: dict[str, Any]) -> list[FunctionCall]:
     """Extracts function calls from a Responses API response.
 

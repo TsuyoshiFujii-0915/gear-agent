@@ -1,0 +1,354 @@
+[
+  {
+    "type": "function",
+    "name": "shell",
+    "description": "Run a shell command inside the workspace sandbox. Use this for commands that inspect or modify project files.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "description": "Shell command to execute."
+        },
+        "workdir": {
+          "type": "string",
+          "description": "Workspace-relative working directory. Use '.' for the workspace root. Absolute paths are rejected."
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "description": "Maximum runtime in seconds before the command times out."
+        }
+      },
+      "required": [
+        "command",
+        "workdir",
+        "timeout_seconds"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "file_read",
+    "description": "Read a UTF-8 text file inside the workspace.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Workspace-relative file path to read. Absolute paths are rejected."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "file_write",
+    "description": "Overwrite a UTF-8 text file inside the workspace.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Workspace-relative file path to write. Absolute paths are rejected."
+        },
+        "content": {
+          "type": "string",
+          "description": "UTF-8 text content to write."
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "apply_patch",
+    "description": "Apply a unified diff patch inside the workspace.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "patch": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "patch"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "glob",
+    "description": "Find files and directories inside the workspace using a glob pattern.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "description": "Workspace-relative glob pattern. Absolute paths and parent directory references are rejected."
+        },
+        "max_results": {
+          "type": "integer",
+          "description": "Maximum number of matches to return."
+        }
+      },
+      "required": [
+        "pattern",
+        "max_results"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "grep",
+    "description": "Search UTF-8 text files inside the workspace using a regular expression.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Workspace-relative file or directory path to search. Absolute paths are rejected."
+        },
+        "pattern": {
+          "type": "string",
+          "description": "Regular expression to search for."
+        },
+        "max_results": {
+          "type": "integer",
+          "description": "Maximum number of line matches to return."
+        }
+      },
+      "required": [
+        "path",
+        "pattern",
+        "max_results"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_search",
+    "description": "Search the web for current information using DeepSeek Search.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "DeepSeek search query: 1 to 128 Unicode characters, not whitespace-only. Search operators are preserved; queries are never truncated or split."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_fetch",
+    "description": "Fetch readable web page content from a URL using DeepSeek Fetch.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Public HTTP or HTTPS URL with a host and no username/password, at most 8192 characters. DeepSeek returns Markdown content."
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_search",
+    "description": "Search the web for current information using Firecrawl Search.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Search query to send to Firecrawl."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_fetch",
+    "description": "Fetch readable web page content from a URL using Firecrawl Scrape.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "HTTP or HTTPS URL to fetch with Firecrawl Scrape."
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_search",
+    "description": "Search the web for current information using treg (TinyFish direct).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Search query to send to Treg."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_fetch",
+    "description": "Fetch readable web page content from a URL using treg (TinyFish direct).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "HTTP or HTTPS URL to fetch with treg (TinyFish direct)."
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_search",
+    "description": "Search the web for current information using Tavily Search.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Search query to send to Tavily."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_fetch",
+    "description": "Fetch readable web page content from a URL using Tavily Extract.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "HTTP or HTTPS URL to fetch with Tavily Extract."
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_search",
+    "description": "Search the web for current information using Exa Search.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Search query to send to Exa."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_fetch",
+    "description": "Fetch readable web page content from a URL using Exa Contents (extracted text; may be cached).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "HTTP or HTTPS URL to fetch with Exa Contents (extracted text; may be cached)."
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "web_search",
+    "description": "Search the web for current information using RustXNG.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Search query to send to Rustxng."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  }
+]

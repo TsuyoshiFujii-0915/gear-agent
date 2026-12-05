@@ -89,6 +89,7 @@ class RunArtifactTests(unittest.TestCase):
         first['output'].insert(0, {'type': 'reasoning', 'summary': [], 'encrypted_content': 'opaque-state'})
         first['usage'] = {'input_tokens': 11, 'output_tokens': 4, 'total_tokens': 15}
         second = tool_call('file_read', {'path': '../outside'})
+        second['output'][0]['call_id'] = 'call-2'
         second['usage'] = {'input_tokens': 7, 'total_tokens': 12}
         third = message('done')
         third['usage'] = {'input_tokens': 8, 'output_tokens': 2, 'total_tokens': 10}

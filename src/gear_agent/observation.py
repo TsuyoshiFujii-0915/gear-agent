@@ -51,7 +51,7 @@ _ERROR_STATUS: dict[str, RequestStatus] = {
     'http_request_failed': 'transport_error', 'http_stream_failed': 'transport_error',
     'response_status_invalid': 'invalid_response', 'response_stream_event_invalid': 'invalid_response',
     'json_parse_failed': 'invalid_response', 'json_shape_invalid': 'invalid_response',
-    'http_sse_invalid': 'invalid_response',
+    'http_sse_invalid': 'invalid_response', 'response_shape_invalid': 'invalid_response',
 }
 
 

@@ -1,0 +1,22 @@
+name: Maya Responses compatibility
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  responses-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - name: Check Maya fixtures and shared Responses behavior
+        run: >-
+          uv run --locked pytest -q
+          tests/test_maya_responses.py tests/test_maya_stream.py
+          tests/test_strata_compatibility.py tests/test_generation_config.py
+          tests/test_model_check.py tests/test_response_completion.py
+          tests/test_response_statistics.py tests/test_performance_status.py

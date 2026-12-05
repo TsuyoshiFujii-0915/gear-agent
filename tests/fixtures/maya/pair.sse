@@ -1,0 +1,50 @@
+event: response.created
+data: {"type": "response.created", "sequence_number": 0, "response": {"id": "resp_pair", "object": "response", "created_at": 1700000000, "status": "in_progress", "error": null, "incomplete_details": null, "model": "fixture-model", "output": [], "instructions": null, "max_output_tokens": 512, "tools": [{"type": "function", "name": "file_read", "description": "Read a UTF-8 text file inside the workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Workspace-relative file path to read. Absolute paths are rejected."}}, "required": ["path"], "additionalProperties": false}, "strict": true}, {"type": "function", "name": "file_write", "description": "Overwrite a UTF-8 text file inside the workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Workspace-relative file path to write. Absolute paths are rejected."}, "content": {"type": "string", "description": "UTF-8 text content to write."}}, "required": ["path", "content"], "additionalProperties": false}, "strict": true}], "tool_choice": "auto", "parallel_tool_calls": true, "reasoning": {"effort": "medium", "summary": null}, "text": {"format": {"type": "text"}}, "temperature": null, "top_p": null, "metadata": {}, "store": false, "background": false, "previous_response_id": null, "truncation": "disabled", "usage": null}}
+
+event: response.in_progress
+data: {"type": "response.in_progress", "sequence_number": 1, "response": {"id": "resp_pair", "object": "response", "created_at": 1700000000, "status": "in_progress", "error": null, "incomplete_details": null, "model": "fixture-model", "output": [], "instructions": null, "max_output_tokens": 512, "tools": [{"type": "function", "name": "file_read", "description": "Read a UTF-8 text file inside the workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Workspace-relative file path to read. Absolute paths are rejected."}}, "required": ["path"], "additionalProperties": false}, "strict": true}, {"type": "function", "name": "file_write", "description": "Overwrite a UTF-8 text file inside the workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Workspace-relative file path to write. Absolute paths are rejected."}, "content": {"type": "string", "description": "UTF-8 text content to write."}}, "required": ["path", "content"], "additionalProperties": false}, "strict": true}], "tool_choice": "auto", "parallel_tool_calls": true, "reasoning": {"effort": "medium", "summary": null}, "text": {"format": {"type": "text"}}, "temperature": null, "top_p": null, "metadata": {}, "store": false, "background": false, "previous_response_id": null, "truncation": "disabled", "usage": null}}
+
+: keep-alive
+
+event: response.output_item.added
+data: {"type": "response.output_item.added", "sequence_number": 2, "output_index": 0, "item": {"id": "rs_43549098861d567b8bb07c7d", "type": "reasoning", "status": "in_progress", "summary": [], "content": []}}
+
+event: response.reasoning_text.delta
+data: {"type": "response.reasoning_text.delta", "sequence_number": 3, "item_id": "rs_43549098861d567b8bb07c7d", "output_index": 0, "content_index": 0, "delta": "ファイルを確認。"}
+
+event: response.reasoning_text.done
+data: {"type": "response.reasoning_text.done", "sequence_number": 4, "item_id": "rs_43549098861d567b8bb07c7d", "output_index": 0, "content_index": 0, "text": "ファイルを確認。"}
+
+event: response.output_item.done
+data: {"type": "response.output_item.done", "sequence_number": 5, "output_index": 0, "item": {"id": "rs_43549098861d567b8bb07c7d", "type": "reasoning", "status": "completed", "summary": [], "content": [{"type": "reasoning_text", "text": "ファイルを確認。"}]}}
+
+event: response.output_item.added
+data: {"type": "response.output_item.added", "sequence_number": 6, "output_index": 1, "item": {"id": "fc_fa30e7ffa90d587fb0ae0955", "type": "function_call", "status": "in_progress", "call_id": "read", "name": "file_read", "arguments": ""}}
+
+event: response.function_call_arguments.delta
+data: {"type": "response.function_call_arguments.delta", "sequence_number": 7, "item_id": "fc_fa30e7ffa90d587fb0ae0955", "output_index": 1, "delta": "{\"path\": \"missing.txt\"}"}
+
+event: response.function_call_arguments.done
+data: {"type": "response.function_call_arguments.done", "sequence_number": 8, "item_id": "fc_fa30e7ffa90d587fb0ae0955", "output_index": 1, "arguments": "{\"path\": \"missing.txt\"}"}
+
+event: response.output_item.done
+data: {"type": "response.output_item.done", "sequence_number": 9, "output_index": 1, "item": {"id": "fc_fa30e7ffa90d587fb0ae0955", "type": "function_call", "status": "completed", "call_id": "read", "name": "file_read", "arguments": "{\"path\": \"missing.txt\"}"}}
+
+event: response.output_item.added
+data: {"type": "response.output_item.added", "sequence_number": 10, "output_index": 2, "item": {"id": "fc_d3912e90e06950c6a4886e09", "type": "function_call", "status": "in_progress", "call_id": "write", "name": "file_write", "arguments": ""}}
+
+event: response.function_call_arguments.delta
+data: {"type": "response.function_call_arguments.delta", "sequence_number": 11, "item_id": "fc_d3912e90e06950c6a4886e09", "output_index": 2, "delta": "{\"path\":\"result.txt\","}
+
+event: response.function_call_arguments.delta
+data: {"type": "response.function_call_arguments.delta", "sequence_number": 12, "item_id": "fc_d3912e90e06950c6a4886e09", "output_index": 2, "delta": "\"content\":\"完了\"}"}
+
+event: response.function_call_arguments.done
+data: {"type": "response.function_call_arguments.done", "sequence_number": 13, "item_id": "fc_d3912e90e06950c6a4886e09", "output_index": 2, "arguments": "{\"path\":\"result.txt\",\"content\":\"完了\"}"}
+
+event: response.output_item.done
+data: {"type": "response.output_item.done", "sequence_number": 14, "output_index": 2, "item": {"id": "fc_d3912e90e06950c6a4886e09", "type": "function_call", "status": "completed", "call_id": "write", "name": "file_write", "arguments": "{\"path\":\"result.txt\",\"content\":\"完了\"}"}}
+
+event: response.completed
+data: {"type": "response.completed", "sequence_number": 15, "response": {"id": "resp_pair", "object": "response", "created_at": 1700000000, "status": "completed", "error": null, "incomplete_details": null, "model": "fixture-model", "output": [{"id": "rs_43549098861d567b8bb07c7d", "type": "reasoning", "status": "completed", "summary": [], "content": [{"type": "reasoning_text", "text": "ファイルを確認。"}]}, {"id": "fc_fa30e7ffa90d587fb0ae0955", "type": "function_call", "status": "completed", "call_id": "read", "name": "file_read", "arguments": "{\"path\": \"missing.txt\"}"}, {"id": "fc_d3912e90e06950c6a4886e09", "type": "function_call", "status": "completed", "call_id": "write", "name": "file_write", "arguments": "{\"path\":\"result.txt\",\"content\":\"完了\"}"}], "instructions": null, "max_output_tokens": 512, "tools": [{"type": "function", "name": "file_read", "description": "Read a UTF-8 text file inside the workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Workspace-relative file path to read. Absolute paths are rejected."}}, "required": ["path"], "additionalProperties": false}, "strict": true}, {"type": "function", "name": "file_write", "description": "Overwrite a UTF-8 text file inside the workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Workspace-relative file path to write. Absolute paths are rejected."}, "content": {"type": "string", "description": "UTF-8 text content to write."}}, "required": ["path", "content"], "additionalProperties": false}, "strict": true}], "tool_choice": "auto", "parallel_tool_calls": true, "reasoning": {"effort": "medium", "summary": null}, "text": {"format": {"type": "text"}}, "temperature": null, "top_p": null, "metadata": {}, "store": false, "background": false, "previous_response_id": null, "truncation": "disabled", "usage": {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10, "input_tokens_details": {"cached_tokens": 3, "cache_write_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 1}}, "completed_at": 1700000000}}
+
