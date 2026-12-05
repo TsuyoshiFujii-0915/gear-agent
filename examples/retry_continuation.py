@@ -6,11 +6,11 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import subprocess
 from time import perf_counter
 from typing import Any
 
 from examples.compaction_comparison import CURRENT, FIXTURES, TURNS, RecordingJev, copy_source_run, write_json
+from examples.evaluation_worker import container_test
 from gear_agent.agent.compaction import CompactionService
 from gear_agent.agent.events import AgentLoopEvent, ContextBudgetEvaluated
 from gear_agent.agent.history import validate_tool_pairs
@@ -18,7 +18,7 @@ from gear_agent.agent.jev import JevAnswers, JevClient, JevEvaluator
 from gear_agent.agent.loop import AGENT_INSTRUCTIONS, AgentLoop
 from gear_agent.artifact_privacy import ArtifactPrivacy
 from gear_agent.compaction_config import CompactionConfig, SUMMARY_COMPACTION
-from gear_agent.config import AppConfig, DEFAULT_DOCKER_IMAGE
+from gear_agent.config import AppConfig
 from gear_agent.context_budget import ByteTokenEstimator, ContextBudgetManager, ContextRequest, context_budget_error
 from gear_agent.errors import GearError
 from gear_agent.model.adapter import ModelAdapter
@@ -159,16 +159,6 @@ class RecordedJev:
             raise GearError('jev_recording_mismatch', 'No identical completed scoring batch.',
                             'retry_continuation', False, {})
         return JevAnswers(batch['response']['scores'], {})
-
-
-def container_test(workspace: Path, command: list[str], mounts: list[str]) -> subprocess.CompletedProcess[str]:
-    """Execute candidate code with only the candidate and read-only test inputs mounted."""
-    return subprocess.run([
-        'docker', 'run', '--rm', '--pull=never', '--network=none', '--read-only',
-        '--pids-limit=32', '--memory=128m', '--cap-drop=ALL', '--security-opt=no-new-privileges',
-        '-v', f'{workspace / "retry.py"}:/retry.py:ro', *mounts, DEFAULT_DOCKER_IMAGE,
-        'timeout', '-k', '1', '8', 'python', '-I', '-B', *command,
-    ], capture_output=True, text=True, timeout=20, check=False)
 
 
 class RetryTest(Tool):

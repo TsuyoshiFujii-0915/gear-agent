@@ -3,14 +3,14 @@
 import argparse
 from dataclasses import replace
 import json
-from multiprocessing import get_context
 import os
 from pathlib import Path
 import subprocess
 from time import monotonic
-from typing import Any, Callable
+from typing import Any
 
 from examples.compaction_comparison import CURRENT, FIXTURES, TURNS, copy_source_run, write_json
+from examples.evaluation_worker import bounded
 from examples.retry_continuation import (
     CONDITIONS, ROOT, TrialCollector, measure_source, run_trial, validate_workspace, workspace_file_name,
 )
@@ -43,22 +43,6 @@ def generate_source(config: AppConfig, output: Path) -> None:
     if {workspace_file_name(workspace, e['result'], e['name']) for e in reads} != FIXTURES.keys():
         raise ValueError('Source generation did not read every required retry fixture.')
     agent.store.append('source', 'user_input', {'text': CURRENT})
-
-
-def bounded(target: Callable[..., None], arguments: tuple[object, ...], seconds: int) -> str:
-    """Run a trial in a separate process so SSE keep-alives cannot extend its wall deadline."""
-    worker = get_context('spawn').Process(target=target, args=arguments)
-    worker.start()
-    try:
-        worker.join(seconds)
-        if worker.is_alive():
-            return 'deadline_exceeded'
-        return 'finished' if worker.exitcode == 0 else 'worker_error'
-    finally:
-        if worker.is_alive():
-            worker.kill()
-            worker.join()
-        worker.close()
 
 
 def save_ledger(path: Path, rows: list[dict[str, Any]]) -> None:
