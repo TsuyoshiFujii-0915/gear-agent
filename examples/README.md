@@ -112,3 +112,11 @@ a shorter result preview when only the call score passes; drop the pair when
 neither passes. A preview is only substituted if smaller than the original.
 Protected recent interactions remain regardless of threshold. This experiment
 measures replay reduction, not downstream task accuracy or a recommended policy.
+
+## Continue the retry task
+
+`python -m examples.continuation_matrix` generates or reuses the synthetic
+source, measures physical and trigger budgets offline, and runs independent
+proposal or edit trials through the production loop. See the [Maya experiment
+commands, limits and grading rubric](maya/evaluation.md) and [recorded
+results](maya/evaluation-results.md).

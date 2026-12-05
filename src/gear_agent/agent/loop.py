@@ -7,7 +7,7 @@ from uuid import uuid4
 from gear_agent.agent.compaction import CompactionService
 from gear_agent.agent.compaction_strategy import CompactionStrategy, SummaryCompactionStrategy
 from gear_agent.agent.history import build_model_history, select_effective_events
-from gear_agent.agent.jev import JevClient, JevCompactionStrategy
+from gear_agent.agent.jev import JevClient, JevCompactionStrategy, JevEvaluator
 from gear_agent.compaction_config import CompactionConfig, SUMMARY_COMPACTION
 from gear_agent.agent.events import (
     AgentLoopEvent,
@@ -89,6 +89,7 @@ class AgentLoop:
         observer: RunObserver | None = None,
         compaction_config: CompactionConfig = SUMMARY_COMPACTION,
         lifecycle: RequestEventSink | None = None,
+        jev_evaluator: JevEvaluator | None = None,
     ) -> None:
         """Binds runtime services and the effective context policy.
 
@@ -101,6 +102,7 @@ class AgentLoop:
             context_budget: Defaults to disabled for existing embedding callers,
                 matching the documented legacy configuration behavior.
             observer: Omitted by existing TUI/embedding callers to disable run-only observations.
+            jev_evaluator: Experiment-scoped API recorder and limiter. Normal runs use the configured Jev client.
             lifecycle: Session request log and UI notifications when running the application.
             compaction_config: Defaults to summary for legacy embedding callers.
         """
@@ -121,7 +123,8 @@ class AgentLoop:
         self._compaction_config = compaction_config
         self._selective_strategy: CompactionStrategy | None = None
         if compaction_config.jev is not None:
-            self._selective_strategy = JevCompactionStrategy(compaction_config.jev, JevClient(compaction_config.jev))
+            evaluator = JevClient(compaction_config.jev) if jev_evaluator is None else jev_evaluator
+            self._selective_strategy = JevCompactionStrategy(compaction_config.jev, evaluator)
 
     def run_turn(
         self,
