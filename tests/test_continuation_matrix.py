@@ -145,3 +145,69 @@ if sys.argv[1] == 'run':
                     raise AssertionError('Evaluation helper still holds its lock after the trial deadline.')
                 time.sleep(0.01)
     assert not (tmp_path / 'late-write').exists()
+
+
+def record_evaluator_result(workspace: Path) -> None:
+    from examples.evaluation_worker import container_test
+
+    result = container_test(workspace, ['-c', 'pass'], [])
+    (workspace / 'outcome.json').write_text(json.dumps([result.returncode, result.stderr]))
+
+
+def test_attach_error_reclaims_container_and_preserves_result(tmp_path: Path) -> None:
+    import os
+    from unittest.mock import patch
+
+    from examples.evaluation_worker import bounded
+
+    docker = tmp_path / 'docker'
+    docker.write_text(f'#!{sys.executable}\n' + """
+from pathlib import Path
+import sys
+
+root = Path(__file__).parent
+args = sys.argv[1:]
+if args[0] == 'run':
+    name = args[args.index('--name') + 1]
+    (root / 'owned').write_text(name)
+    (root / name).touch()
+    sys.stderr.write('attach failed')
+    raise SystemExit(1)
+assert args[:2] == ['rm', '--force']
+(root / args[2]).unlink()
+""")
+    docker.chmod(0o700)
+    unrelated = tmp_path / 'unrelated-container'
+    unrelated.touch()
+    with patch.dict(os.environ, {'PATH': str(tmp_path) + os.pathsep + os.environ['PATH']}):
+        assert bounded(record_evaluator_result, (tmp_path,), 10) == 'finished'
+    assert json.loads((tmp_path / 'outcome.json').read_text()) == [1, 'attach failed']
+    assert not (tmp_path / (tmp_path / 'owned').read_text()).exists()
+    assert unrelated.exists()
+
+
+def test_cleanup_failure_identifies_the_retained_container_lease(tmp_path: Path) -> None:
+    import os
+    import tempfile
+    from unittest.mock import patch
+
+    import pytest
+
+    from examples.evaluation_worker import bounded
+
+    docker = tmp_path / 'docker'
+    docker.write_text(f'#!{sys.executable}\n' + """
+from pathlib import Path
+import sys
+
+if sys.argv[1] == 'run':
+    Path(__file__).with_name('owned').write_text(sys.argv[sys.argv.index('--name') + 1])
+raise SystemExit(1)
+""")
+    docker.chmod(0o700)
+    with patch.dict(os.environ, {'PATH': str(tmp_path) + os.pathsep + os.environ['PATH']}), \
+            patch.object(tempfile, 'tempdir', str(tmp_path)), pytest.raises(OSError) as caught:
+        bounded(record_evaluator_result, (tmp_path,), 10)
+    lease = Path(caught.value.filename)
+    assert lease.name == (tmp_path / 'owned').read_text()
+    assert lease.is_file()

@@ -1,7 +1,9 @@
 """Supervise local retry evaluation processes and their Docker containers on Linux and macOS."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
+import errno
 from multiprocessing import get_context
 from multiprocessing.connection import wait
 from multiprocessing.process import BaseProcess
@@ -9,7 +11,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import mkdtemp
 from time import monotonic, sleep
 from types import FrameType
 from uuid import uuid4
@@ -25,6 +27,22 @@ _CONTAINER_LEASES: ContextVar[Path | None] = ContextVar('container_leases', defa
 
 def _remove_container(name: str) -> None:
     subprocess.run(['docker', 'rm', '--force', name], check=True, capture_output=True, timeout=5)
+
+
+@contextmanager
+def _trial_leases() -> Iterator[Path]:
+    """Keep ownership records until Docker confirms removal, including after worker failure."""
+    leases = Path(mkdtemp(prefix='gear-retry-'))
+    try:
+        yield leases
+    finally:
+        for marker in leases.iterdir():
+            try:
+                _remove_container(marker.name)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise OSError(errno.EIO, 'Could not remove evaluation container; lease retained', marker) from exc
+            marker.unlink()
+        leases.rmdir()
 
 
 def container_test(workspace: Path, command: list[str], mounts: list[str]) -> subprocess.CompletedProcess[str]:
@@ -52,8 +70,8 @@ def container_test(workspace: Path, command: list[str], mounts: list[str]) -> su
         if marker is not None:
             marker.unlink()
         raise
-    if result.returncode < 0 or result.returncode == 125:
-        _remove_container(name)
+    # A CLI exit status does not establish whether an attached container still exists.
+    _remove_container(name)
     if marker is not None:
         marker.unlink()
     return result
@@ -101,8 +119,7 @@ def _signal_worker(worker: BaseProcess, sig: signal.Signals) -> None:
 
 def bounded(target: Callable[..., object], arguments: tuple[object, ...], seconds: int) -> str:
     """Enforce a trial deadline, then reap its local worker and release any active container."""
-    with TemporaryDirectory(prefix='gear-retry-') as scratch:
-        leases = Path(scratch)
+    with _trial_leases() as leases:
         worker = get_context('spawn').Process(target=_run_worker, args=(target, arguments, leases))
         deadline = monotonic() + seconds
         worker.start()
@@ -122,8 +139,6 @@ def bounded(target: Callable[..., object], arguments: tuple[object, ...], second
                 worker.join()
                 exitcode = worker.exitcode
                 worker.close()
-                for marker in leases.iterdir():
-                    _remove_container(marker.name)
         if not completed:
             return 'deadline_exceeded'
         return 'finished' if exitcode == 0 else 'worker_error'
