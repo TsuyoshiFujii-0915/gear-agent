@@ -13,6 +13,7 @@ from gear_agent.agent.jev import JevAnswers, JevClient
 from gear_agent.compaction_config import CompactionConfig, DEFAULT_JEV_POLICY, JevConfig
 from gear_agent.context_budget import ContextBudgetConfig
 from gear_agent.store.jsonl import JsonlContextStore
+from gear_agent.tools.filesystem import FileReadTool
 from tests.test_headless import json_response, message, model_endpoint
 from tests.test_request_telemetry import configuration
 
@@ -25,6 +26,7 @@ def source_run(root: Path) -> Path:
         (workspace / name).write_text(content)
     (source / 'scenario.json').write_text(json.dumps({'current': CURRENT, 'turns': TURNS}))
     store = JsonlContextStore(source / 'sessions')
+    reader = FileReadTool(workspace)
     for turn, files in zip(TURNS, [list(FIXTURES.keys() - {'retry-ticket.md'}), ['retry-ticket.md']], strict=True):
         store.append('source', 'user_input', {'text': turn})
         calls = [{'type': 'function_call', 'name': 'file_read', 'arguments': json.dumps({'path': name}),
@@ -34,7 +36,7 @@ def source_run(root: Path) -> Path:
             name = call['call_id']
             store.append('source', 'tool_call', {'call_id': name, 'name': 'file_read', 'arguments': {'path': name}})
             store.append('source', 'tool_result', {'call_id': name, 'name': 'file_read',
-                                                  'result': {'content': FIXTURES[name]}})
+                                                  'result': reader.run({'path': name})})
         store.append('source', 'assistant_message', {'text': 'done'})
     store.append('source', 'user_input', {'text': CURRENT})
     return source
