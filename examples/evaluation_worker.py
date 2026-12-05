@@ -3,15 +3,18 @@
 from collections.abc import Callable
 from contextvars import ContextVar
 from multiprocessing import get_context
+from multiprocessing.connection import wait
 from multiprocessing.process import BaseProcess
 import os
 from pathlib import Path
 import signal
 import subprocess
 from tempfile import TemporaryDirectory
-from time import monotonic
+from time import monotonic, sleep
 from types import FrameType
 from uuid import uuid4
+
+import psutil
 
 from gear_agent.config import DEFAULT_DOCKER_IMAGE
 
@@ -67,12 +70,27 @@ def _run_worker(target: Callable[..., object], arguments: tuple[object, ...], le
     target(*arguments)
 
 
+def _group_is_live(pgid: int) -> bool:
+    """Check for executable members while the parent still owns the unreaped group leader."""
+    for pid in psutil.pids():
+        try:
+            if os.getpgid(pid) == pgid and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+                return True
+        except (ProcessLookupError, psutil.NoSuchProcess):
+            continue
+    return False
+
+
 def _signal_worker(worker: BaseProcess, sig: signal.Signals) -> None:
     pid = worker.pid
     if pid is None:
         raise RuntimeError('Evaluation worker has not been started.')
     try:
         os.killpg(pid, sig)
+    except PermissionError:
+        # Darwin excludes zombies from group signalling and can return EPERM for an empty live set.
+        if _group_is_live(pid):
+            raise
     except ProcessLookupError:
         # A spawn interrupted before setsid() has no group or evaluator children yet.
         try:
@@ -88,18 +106,24 @@ def bounded(target: Callable[..., object], arguments: tuple[object, ...], second
         worker = get_context('spawn').Process(target=_run_worker, args=(target, arguments, leases))
         deadline = monotonic() + seconds
         worker.start()
+        completed = False
         try:
-            worker.join(max(0.0, deadline - monotonic()))
-            if worker.is_alive():
-                return 'deadline_exceeded'
-            return 'finished' if worker.exitcode == 0 else 'worker_error'
+            # Waiting on the sentinel leaves the leader unreaped and pins its PID/PGID
+            # until the last group signal, even if only a grandchild remains running.
+            completed = bool(wait([worker.sentinel], max(0.0, deadline - monotonic())))
         finally:
-            if worker.is_alive():
-                _signal_worker(worker, signal.SIGTERM)
-                worker.join(1)
-                if worker.is_alive():
-                    _signal_worker(worker, signal.SIGKILL)
-                    worker.join()
-            worker.close()
-            for marker in leases.iterdir():
-                _remove_container(marker.name)
+            try:
+                if not completed:
+                    _signal_worker(worker, signal.SIGTERM)
+                    # Give the entire group its grace period, including surviving helpers.
+                    sleep(1)
+            finally:
+                _signal_worker(worker, signal.SIGKILL)
+                worker.join()
+                exitcode = worker.exitcode
+                worker.close()
+                for marker in leases.iterdir():
+                    _remove_container(marker.name)
+        if not completed:
+            return 'deadline_exceeded'
+        return 'finished' if exitcode == 0 else 'worker_error'

@@ -87,3 +87,61 @@ else:
     assert not alive and not (tmp_path / 'late-write').exists()
     assert not (tmp_path / (tmp_path / 'owned-name').read_text()).exists()
     assert unrelated.exists()
+
+
+def test_deadline_stops_term_ignoring_descendant_after_worker_exits(tmp_path: Path) -> None:
+    import fcntl
+    import os
+    import time
+    from unittest.mock import patch
+
+    from examples.evaluation_worker import bounded, container_test
+
+    helper = tmp_path / 'helper.py'
+    helper.write_text("""
+import fcntl
+from pathlib import Path
+import signal
+import time
+
+root = Path(__file__).parent
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with (root / 'alive').open('w') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    (root / 'started').touch()
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if (root / 'returned').exists():
+            (root / 'late-write').touch()
+            break
+        time.sleep(0.01)
+""")
+    docker = tmp_path / 'docker'
+    docker.write_text(f'#!{sys.executable}\n' + """
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+if sys.argv[1] == 'run':
+    subprocess.Popen([sys.executable, str(Path(__file__).with_name('helper.py'))],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(10)
+""")
+    docker.chmod(0o700)
+    with patch.dict(os.environ, {'PATH': str(tmp_path) + os.pathsep + os.environ['PATH']}):
+        assert bounded(container_test, (tmp_path, ['-c', 'pass'], []), 2) == 'deadline_exceeded'
+    assert (tmp_path / 'started').exists()
+    (tmp_path / 'returned').touch()
+    # The kernel releases the lock on exit, even before an orphan's adopter reaps it.
+    with (tmp_path / 'alive').open() as lock:
+        deadline = time.monotonic() + 1
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise AssertionError('Evaluation helper still holds its lock after the trial deadline.')
+                time.sleep(0.01)
+    assert not (tmp_path / 'late-write').exists()
